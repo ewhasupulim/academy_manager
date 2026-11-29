@@ -8,7 +8,8 @@ import {
   BookOpen, CheckCircle2, Clock, Copy, Plus, Search, 
   Users, FileSpreadsheet, Trash2, X, Check, RefreshCw, CheckSquare,
   ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
-  KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles
+  KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
+  Megaphone, Pin, Send, UserX
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -27,6 +28,8 @@ const COLLECTION_NAME = 'academy_textbooks_v1';
 const LOGS_COLLECTION = 'academy_daily_logs_v1';
 const REPORTS_COLLECTION = 'academy_monthly_reports_v1';
 const STUDENT_TEACHER_COLLECTION = 'academy_student_teachers_v1';
+const NOTICES_COLLECTION = 'academy_notices_v1';
+const MAKEUPS_COLLECTION = 'academy_makeups_v1';
 const SETTINGS_DOC = doc(db, 'academy_settings', 'auth_v1');
 
 const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
@@ -121,6 +124,16 @@ const getTodayStr = () => {
 
 const getCurrentMonthStr = () => getTodayStr().slice(0, 7);
 
+const formatNoticeTime = (ts) => {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${mm}/${dd} ${hh}:${min}`;
+};
+
 export default function App() {
   // 인증 및 권한 상태
   const [currentUser, setCurrentUser] = useState(() => sessionStorage.getItem('academy_user') || '');
@@ -139,10 +152,12 @@ export default function App() {
   const [dailyLogs, setDailyLogs] = useState([]);
   const [monthlyDrafts, setMonthlyDrafts] = useState({});
   const [studentTeachers, setStudentTeachers] = useState({});
+  const [notices, setNotices] = useState([]);
+  const [makeups, setMakeups] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // 탭 및 공통 UI 상태
-  const [activeTab, setActiveTab] = useState('logs');
+  // 탭 및 공통 UI 상태 (첫 화면은 항상 'notices' 공지사항)
+  const [activeTab, setActiveTab] = useState('notices');
   const [gradeFilter, setGradeFilter] = useState('전체');
   const [statusFilter, setStatusFilter] = useState('전체');
   const [searchQuery, setSearchQuery] = useState('');
@@ -150,6 +165,23 @@ export default function App() {
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [toastMsg, setToastMsg] = useState('');
   const [showPaidSection, setShowPaidSection] = useState(true);
+
+  // 공지사항 채팅방 입력 상태
+  const [noticeCategory, setNoticeCategory] = useState('weekly'); // 'pinned' | 'weekly' | 'normal'
+  const [noticeText, setNoticeText] = useState('');
+  const [noticeFilter, setNoticeFilter] = useState('전체');
+
+  // 결석·보강 탭 상태
+  const [absDate, setAbsDate] = useState(getTodayStr());
+  const [absGrade, setAbsGrade] = useState('전체');
+  const [absStudentName, setAbsStudentName] = useState('');
+  const [absReason, setAbsReason] = useState('');
+  const [absMakeupTime, setAbsMakeupTime] = useState('');
+  const [absMakeupTeacher, setAbsMakeupTeacher] = useState('원장');
+  const [absMakeupContent, setAbsMakeupContent] = useState('');
+  const [makeupEdits, setMakeupEdits] = useState({});
+  const [makeupTeacherFilter, setMakeupTeacherFilter] = useState('전체');
+  const [showCompletedMakeups, setShowCompletedMakeups] = useState(false);
 
   // 교재 등록 상태
   const [newStudentName, setNewStudentName] = useState('');
@@ -220,20 +252,22 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // 로그인한 사용자에 따라 기본 탭 및 필터 동기화
+  // 로그인한 사용자에 따라 첫 페이지('notices') 및 필터 동기화
   useEffect(() => {
     if (currentUser) {
       setLogTeacher(currentUser);
+      setAbsMakeupTeacher(currentUser);
       setRegStudentTeacher(currentUser === '원장' ? '' : currentUser);
+      setActiveTab('notices');
       if (currentUser === '원장') {
-        setActiveTab('dashboard');
         setFilterLogTeacher('전체');
         setReportTeacherFilter('전체');
+        setMakeupTeacherFilter('전체');
         setShowAllStudentsInLog(false);
       } else {
-        setActiveTab('logs');
         setFilterLogTeacher(currentUser);
         setReportTeacherFilter(currentUser);
+        setMakeupTeacherFilter('전체');
         setShowAllStudentsInLog(false);
       }
     }
@@ -281,11 +315,32 @@ export default function App() {
       setStudentTeachers(map);
     }, () => {});
 
+    const unsubNotices = onSnapshot(collection(db, NOTICES_COLLECTION), (snapshot) => {
+      const list = [];
+      snapshot.forEach((docSnap) => {
+        list.push({ id: docSnap.id, ...docSnap.data() });
+      });
+      // 채팅방처럼 시간순(오래된 글 위 -> 최신 글 아래) 정렬
+      list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      setNotices(list);
+    }, () => {});
+
+    const unsubMakeups = onSnapshot(collection(db, MAKEUPS_COLLECTION), (snapshot) => {
+      const list = [];
+      snapshot.forEach((docSnap) => {
+        list.push({ id: docSnap.id, ...docSnap.data() });
+      });
+      list.sort((a, b) => (a.absenceDate || '').localeCompare(b.absenceDate || '') || (b.createdAt || 0) - (a.createdAt || 0));
+      setMakeups(list);
+    }, () => {});
+
     return () => {
       unsubBooks();
       unsubLogs();
       unsubReports();
       unsubAssign();
+      unsubNotices();
+      unsubMakeups();
     };
   }, []);
 
@@ -321,6 +376,130 @@ export default function App() {
     setNewDirectorPin('');
     setNewTeacherPin('');
     showToast('비밀번호가 변경되었습니다.');
+  };
+
+  // --- 공지사항 채팅방 등록/고정/삭제 ---
+  const handleSendNotice = async (e) => {
+    e.preventDefault();
+    if (!isDirector) return;
+    const trimmed = noticeText.trim();
+    if (!trimmed) return;
+
+    const newId = `notice_${Date.now()}`;
+    await setDoc(doc(db, NOTICES_COLLECTION, newId), {
+      category: noticeCategory, // 'pinned' | 'weekly' | 'normal'
+      isPinned: noticeCategory === 'pinned',
+      content: trimmed,
+      author: currentUser,
+      createdAt: Date.now()
+    });
+    setNoticeText('');
+    showToast('공지가 등록되었습니다.');
+  };
+
+  const handleToggleNoticePin = async (notice) => {
+    if (!isDirector) return;
+    const nextPinned = !notice.isPinned;
+    await updateDoc(doc(db, NOTICES_COLLECTION, notice.id), {
+      isPinned: nextPinned
+    });
+    showToast(nextPinned ? '상단 고정 공지로 설정되었습니다.' : '상단 고정이 해제되었습니다.');
+  };
+
+  const handleDeleteNotice = async (id) => {
+    if (!isDirector) return;
+    if (!window.confirm('이 공지를 삭제하시겠습니까?')) return;
+    await deleteDoc(doc(db, NOTICES_COLLECTION, id));
+    showToast('공지가 삭제되었습니다.');
+  };
+
+  // --- 결석 / 보강 관리 로직 ---
+  const handleAddAbsenceMakeup = async (e) => {
+    e.preventDefault();
+    const cleanName = absStudentName.trim();
+    if (!cleanName) {
+      alert('결석한 학생 이름을 선택하거나 입력해 주세요.');
+      return;
+    }
+
+    const matchedStu = allRosterStudents.find(
+      s => s.studentName === cleanName && (absGrade === '전체' || s.grade === absGrade)
+    );
+    const resolvedGrade = absGrade !== '전체' ? absGrade : (matchedStu?.grade || '미지정');
+
+    const newId = `makeup_${Date.now()}`;
+    await setDoc(doc(db, MAKEUPS_COLLECTION, newId), {
+      studentName: cleanName,
+      grade: resolvedGrade,
+      absenceDate: absDate,
+      absenceReason: absReason.trim(),
+      makeupDateTime: absMakeupTime.trim(),
+      makeupTeacher: absMakeupTeacher || matchedStu?.assignedTeacher || '원장',
+      makeupContent: absMakeupContent.trim(),
+      status: 'pending',
+      createdAt: Date.now()
+    });
+
+    setAbsStudentName('');
+    setAbsReason('');
+    setAbsMakeupTime('');
+    setAbsMakeupContent('');
+    showToast(`${cleanName}(${resolvedGrade}) 학생이 결석·보강 목록에 등록되었습니다.`);
+  };
+
+  const getMakeupDraftFields = (item) => {
+    return makeupEdits[item.id] || {
+      makeupDateTime: item.makeupDateTime || '',
+      makeupTeacher: item.makeupTeacher || '원장',
+      makeupContent: item.makeupContent || ''
+    };
+  };
+
+  const handleMakeupFieldChange = (id, item, field, value) => {
+    const current = getMakeupDraftFields(item);
+    setMakeupEdits(prev => ({
+      ...prev,
+      [id]: {
+        ...current,
+        [field]: value
+      }
+    }));
+  };
+
+  const handleSaveMakeupSchedule = async (item) => {
+    const draft = getMakeupDraftFields(item);
+    await updateDoc(doc(db, MAKEUPS_COLLECTION, item.id), {
+      makeupDateTime: draft.makeupDateTime.trim(),
+      makeupTeacher: draft.makeupTeacher,
+      makeupContent: draft.makeupContent.trim(),
+      updatedAt: Date.now()
+    });
+    showToast(`${item.studentName} 학생 보강 일정이 저장되었습니다.`);
+  };
+
+  const handleCompleteMakeup = async (item) => {
+    const draft = getMakeupDraftFields(item);
+    await updateDoc(doc(db, MAKEUPS_COLLECTION, item.id), {
+      makeupDateTime: draft.makeupDateTime.trim(),
+      makeupTeacher: draft.makeupTeacher,
+      makeupContent: draft.makeupContent.trim(),
+      status: 'completed',
+      completedAt: Date.now()
+    });
+    showToast(`${item.studentName} 학생 보강이 완료 처리되어 목록에서 정리되었습니다.`);
+  };
+
+  const handleRestoreMakeup = async (item) => {
+    await updateDoc(doc(db, MAKEUPS_COLLECTION, item.id), {
+      status: 'pending'
+    });
+    showToast(`${item.studentName} 학생이 보강 예정 목록으로 복구되었습니다.`);
+  };
+
+  const handleDeleteMakeup = async (id) => {
+    if (!window.confirm('이 결석·보강 기록을 완전히 삭제하시겠습니까?')) return;
+    await deleteDoc(doc(db, MAKEUPS_COLLECTION, id));
+    showToast('삭제되었습니다.');
   };
 
   // --- 전체 학생 명단 (교재 DB + 일지 DB + 배정 DB 통합, 반 정보 포함) ---
@@ -383,7 +562,6 @@ export default function App() {
     );
   }, [records, dailyLogs, studentTeachers]);
 
-  // 등록된 모든 반(요일/시간) 목록 및 반별 인원수
   const availableClasses = useMemo(() => {
     const classMap = new Map();
     allRosterStudents.forEach(stu => {
@@ -401,7 +579,6 @@ export default function App() {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [allRosterStudents, dailyLogs]);
 
-  // 선택된 반의 학생 목록
   const studentsInBatchClass = useMemo(() => {
     if (!selectedBatchClass) return [];
     return allRosterStudents.filter(s => s.classTime === selectedBatchClass);
@@ -552,7 +729,7 @@ export default function App() {
     }
   };
 
-  // --- 교재 관리 로직 (원장 전용 수납 + 전체 열람용 학습상태) ---
+  // --- 교재 관리 로직 ---
   const handleSeedInitialData = async () => {
     if (!window.confirm('초기 79명 학생 및 교재 명단을 불러오시겠습니까?')) return;
     try {
@@ -1169,6 +1346,33 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
     showToast(`${item.studentName} 학생 ${reportMonth.split('-')[1]}월 보고서가 저장되었습니다.`);
   };
 
+  // 공지사항 필터링 및 고정 목록
+  const pinnedNotices = useMemo(() => notices.filter(n => n.isPinned), [notices]);
+  const filteredNotices = useMemo(() => {
+    return notices.filter(n => {
+      if (noticeFilter === '고정') return n.isPinned;
+      if (noticeFilter === '이번주') return n.category === 'weekly';
+      return true;
+    });
+  }, [notices, noticeFilter]);
+
+  // 결석·보강 목록 분류
+  const pendingMakeups = useMemo(() => {
+    return makeups
+      .filter(m => m.status !== 'completed')
+      .filter(m => {
+        if (makeupTeacherFilter !== '전체' && m.makeupTeacher !== makeupTeacherFilter) return false;
+        if (searchQuery && !(m.studentName || '').includes(searchQuery)) return false;
+        return true;
+      });
+  }, [makeups, makeupTeacherFilter, searchQuery]);
+
+  const completedMakeups = useMemo(() => {
+    return makeups
+      .filter(m => m.status === 'completed')
+      .sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
+  }, [makeups]);
+
   const pendingCount = textbookRecords.filter(r => r.paymentStatus === 'pending').length;
   const paidCount = textbookRecords.filter(r => r.paymentStatus === 'paid').length;
   const grades = ['전체', '초2', '초3', '초4', '초5', '초6', '중1', '중2'];
@@ -1180,7 +1384,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
     }).length;
   }, [studentsInBatchClass, batchEntries]);
 
-  // 학생 이름을 눌렀을 때 [학생별 교재] 탭으로 이동하며 해당 학생 상세창 바로 열기
   const handleOpenStudentBooksTab = (studentName, grade) => {
     setGradeFilter('전체');
     setSearchQuery('');
@@ -1423,8 +1626,28 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         </div>
 
-        {/* 상단 탭 바: 교재 수납/교재등록은 원장만, 학생별 교재는 모두 표시 */}
+        {/* 상단 탭 바: 공지사항이 맨 앞(첫 화면), 결석·보강 추가 */}
         <div className="max-w-5xl mx-auto px-4 flex border-t border-slate-100 overflow-x-auto">
+          <button
+            onClick={() => setActiveTab('notices')}
+            className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'notices' ? 'border-amber-500 text-amber-700' : 'border-transparent text-slate-500'
+            }`}
+          >
+            <Megaphone className="w-4 h-4" />
+            공지사항 ({notices.length})
+          </button>
+
+          <button
+            onClick={() => setActiveTab('makeups')}
+            className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'makeups' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500'
+            }`}
+          >
+            <UserX className="w-4 h-4" />
+            결석·보강 ({pendingMakeups.length})
+          </button>
+
           {isDirector && (
             <button
               onClick={() => setActiveTab('dashboard')}
@@ -1492,6 +1715,547 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
       </header>
 
       <main className="max-w-5xl mx-auto px-4 pt-5">
+        {/* ================= 0-1. 공지사항 채팅방 탭 (로그인 첫 페이지) ================= */}
+        {activeTab === 'notices' && (
+          <div className="space-y-4">
+            {/* 상단 고정 공지 영역 (계속 알고 있어야 하는 공지) */}
+            {pinnedNotices.length > 0 && (
+              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-2xs space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                  <Pin className="w-4 h-4 text-amber-600 fill-amber-500" />
+                  상단 고정 공지 (계속 숙지할 사항)
+                </div>
+                <div className="space-y-2">
+                  {pinnedNotices.map(item => (
+                    <div
+                      key={`pin_${item.id}`}
+                      className="bg-white/90 border border-amber-200 rounded-xl p-3 flex items-start justify-between gap-2"
+                    >
+                      <div className="text-sm text-slate-900 whitespace-pre-wrap leading-relaxed font-medium">
+                        {item.content}
+                      </div>
+                      {isDirector && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleNoticePin(item)}
+                          className="text-[11px] text-amber-700 hover:underline shrink-0 font-semibold"
+                        >
+                          고정해제
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 채팅방 헤더 & 필터 */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+              <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Megaphone className="w-4 h-4 text-amber-400" />
+                  <span className="font-bold text-sm">학원 공지 · 주간 할 일 채팅방</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {['전체', '이번주', '고정'].map(f => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setNoticeFilter(f)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                        noticeFilter === f
+                          ? 'bg-amber-400 text-slate-900'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {f === '이번주' ? '이번주 할일' : f === '고정' ? '상시 고정' : '전체'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 채팅 말풍선 피드 */}
+              <div className="p-4 bg-[#e9eef5] min-h-[340px] max-h-[520px] overflow-y-auto space-y-3.5">
+                {filteredNotices.length === 0 ? (
+                  <div className="text-center py-16 text-slate-500 text-sm">
+                    등록된 공지사항이 없습니다.
+                    {isDirector && ' 아래 입력창에서 이번 주 할 일이나 학원 공지를 작성해 보세요.'}
+                  </div>
+                ) : (
+                  filteredNotices.map(item => {
+                    const isWeekly = item.category === 'weekly';
+                    const isPinned = item.isPinned;
+                    return (
+                      <div key={item.id} className="flex flex-col items-start max-w-2xl">
+                        <div className="flex items-center gap-1.5 mb-1 px-1">
+                          <span className="text-xs font-extrabold text-slate-800">{item.author || '원장'}</span>
+                          {isPinned && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-slate-900">
+                              상시 고정
+                            </span>
+                          )}
+                          {isWeekly && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">
+                              이번주 할일
+                            </span>
+                          )}
+                          {!isPinned && !isWeekly && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-slate-600">
+                              일반 공지
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-end gap-2 w-full">
+                          <div
+                            className={`rounded-2xl rounded-tl-xs px-4 py-3 shadow-2xs text-sm whitespace-pre-wrap leading-relaxed border ${
+                              isPinned
+                                ? 'bg-amber-50 border-amber-300 text-slate-900'
+                                : isWeekly
+                                  ? 'bg-white border-indigo-200 text-slate-900'
+                                  : 'bg-white border-slate-200 text-slate-800'
+                            }`}
+                          >
+                            {item.content}
+                          </div>
+
+                          <div className="flex flex-col items-start gap-1 shrink-0 pb-0.5">
+                            <span className="text-[10px] text-slate-500">{formatNoticeTime(item.createdAt)}</span>
+                            {isDirector && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleNoticePin(item)}
+                                  className={`p-1 rounded hover:bg-white/80 ${
+                                    isPinned ? 'text-amber-600' : 'text-slate-400 hover:text-amber-600'
+                                  }`}
+                                  title={isPinned ? '상단 고정 해제' : '상단 고정'}
+                                >
+                                  <Pin className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteNotice(item.id)}
+                                  className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-white/80"
+                                  title="삭제"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* 원장 전용 채팅방 하단 입력창 */}
+              {isDirector ? (
+                <form onSubmit={handleSendNotice} className="p-3 bg-white border-t border-slate-200 space-y-2.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-bold text-slate-500 mr-1">공지 종류:</span>
+                    <button
+                      type="button"
+                      onClick={() => setNoticeCategory('weekly')}
+                      className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
+                        noticeCategory === 'weekly'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      이번주 할일
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNoticeCategory('pinned')}
+                      className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
+                        noticeCategory === 'pinned'
+                          ? 'bg-amber-400 text-slate-900 border-amber-500'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      상시 고정 공지
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNoticeCategory('normal')}
+                      className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
+                        noticeCategory === 'normal'
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      일반 전달
+                    </button>
+                  </div>
+
+                  <div className="flex gap-2 items-end">
+                    <textarea
+                      rows={2}
+                      placeholder="선생님들께 공유할 공지나 이번 주 할 일을 입력하세요... (Enter 전송 / Shift+Enter 줄바꿈)"
+                      value={noticeText}
+                      onChange={(e) => setNoticeText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSendNotice(e);
+                        }
+                      }}
+                      className="flex-1 p-2.5 border border-slate-300 rounded-xl text-sm resize-none focus:outline-none focus:border-indigo-600"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-xs"
+                    >
+                      <Send className="w-4 h-4" />
+                      전송
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 text-center">
+                  공지사항 작성 및 수정은 원장님 계정에서 가능합니다.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================= 0-2. 결석 · 보강 확인 탭 ================= */}
+        {activeTab === 'makeups' && (
+          <div className="space-y-6">
+            {/* 결석 학생 등록 및 보강 일정 입력 폼 */}
+            <form onSubmit={handleAddAbsenceMakeup} className="bg-white p-5 rounded-2xl border border-rose-200 shadow-2xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base">
+                  <UserX className="w-5 h-5 text-rose-600" />
+                  결석 학생 체크 & 보강 일정 잡기
+                </h2>
+                <span className="text-xs text-slate-500">
+                  결석생만 먼저 등록한 뒤 아래 목록에서 보강 일정을 나중에 채워도 됩니다
+                </span>
+              </div>
+
+              {/* 1단계: 결석생 선택 */}
+              <div className="p-3.5 bg-rose-50/50 rounded-xl border border-rose-200/80 space-y-2.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  <span className="text-[11px] font-bold text-slate-500 mr-1 whitespace-nowrap">학년:</span>
+                  {grades.map(g => (
+                    <button
+                      key={`abs_g_${g}`}
+                      type="button"
+                      onClick={() => setAbsGrade(g)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                        absGrade === g ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                      }`}
+                    >
+                      {g}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {allRosterStudents
+                    .filter(s => absGrade === '전체' || s.grade === absGrade)
+                    .map(stu => (
+                      <button
+                        key={`abs_pick_${stu.key}`}
+                        type="button"
+                        onClick={() => {
+                          setAbsStudentName(stu.studentName);
+                          if (stu.grade && stu.grade !== '미지정') setAbsGrade(stu.grade);
+                          if (stu.assignedTeacher) setAbsMakeupTeacher(stu.assignedTeacher);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                          absStudentName === stu.studentName
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-rose-400'
+                        }`}
+                      >
+                        {stu.studentName} ({stu.grade})
+                      </button>
+                    ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  <input
+                    type="text"
+                    required
+                    placeholder="결석 학생 이름 (클릭 또는 직접 입력)"
+                    value={absStudentName}
+                    onChange={(e) => setAbsStudentName(e.target.value)}
+                    className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold"
+                  />
+                  <input
+                    type="date"
+                    value={absDate}
+                    onChange={(e) => setAbsDate(e.target.value)}
+                    className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                  <input
+                    type="text"
+                    placeholder="결석 사유 (예: 감기, 가족여행)"
+                    value={absReason}
+                    onChange={(e) => setAbsReason(e.target.value)}
+                    className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* 2단계: 보강 일정 (시간, 선생님, 보강 내용) */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">보강 일시 (날짜·시간)</label>
+                  <input
+                    type="text"
+                    placeholder="예: 12/3(목) 4:30"
+                    value={absMakeupTime}
+                    onChange={(e) => setAbsMakeupTime(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">보강 담당 선생님</label>
+                  <select
+                    value={absMakeupTeacher}
+                    onChange={(e) => setAbsMakeupTeacher(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
+                  >
+                    {STAFF_LIST.map(t => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-600 mb-1">보강 내용</label>
+                  <input
+                    type="text"
+                    placeholder="예: 수력충전 4단원 진도 및 오답 클리닉"
+                    value={absMakeupContent}
+                    onChange={(e) => setAbsMakeupContent(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-3 rounded-xl text-sm shadow-xs"
+              >
+                결석·보강 목록에 등록하기
+              </button>
+            </form>
+
+            {/* 보강 대기/예정 목록 (보강 완료 시 체크해서 없애는 영역) */}
+            <div className="space-y-3">
+              <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto">
+                  <span className="text-xs font-bold text-slate-600 mr-1 whitespace-nowrap">담당별 보기:</span>
+                  {['전체', ...STAFF_LIST].map(t => (
+                    <button
+                      key={`mk_f_${t}`}
+                      type="button"
+                      onClick={() => setMakeupTeacherFilter(t)}
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
+                        makeupTeacherFilter === t ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative w-full sm:w-48">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="학생 이름 검색..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between px-1">
+                <h3 className="text-sm font-extrabold text-rose-800 flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
+                  보강 필요 / 예정 학생 ({pendingMakeups.length}명)
+                </h3>
+              </div>
+
+              {pendingMakeups.length === 0 ? (
+                <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">
+                  현재 보강이 필요한 결석생이 없습니다.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {pendingMakeups.map(item => {
+                    const draft = getMakeupDraftFields(item);
+                    const hasSchedule = Boolean(draft.makeupDateTime.trim());
+                    return (
+                      <div
+                        key={item.id}
+                        className={`bg-white p-4 rounded-2xl border transition-all space-y-3 shadow-2xs ${
+                          hasSchedule ? 'border-indigo-200' : 'border-rose-300 bg-rose-50/20'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-extrabold text-base text-slate-900">{item.studentName}</span>
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                              {item.grade}
+                            </span>
+                            <span className="text-xs font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-800">
+                              결석일: {item.absenceDate}
+                            </span>
+                            {item.absenceReason && (
+                              <span className="text-xs text-slate-500">({item.absenceReason})</span>
+                            )}
+                            {!hasSchedule && (
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                                일정 미정
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleCompleteMakeup(item)}
+                              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-2xs"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              보강 완료 (목록에서 없애기)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMakeup(item.id)}
+                              className="p-1.5 text-slate-400 hover:text-red-500"
+                              title="삭제"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 보강 시간 · 선생님 · 보강 내용 인라인 수정 및 저장 */}
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                          <div className="sm:col-span-3">
+                            <label className="block text-[10px] font-bold text-slate-400 mb-0.5">보강 시간</label>
+                            <input
+                              type="text"
+                              placeholder="예: 12/4(금) 5시"
+                              value={draft.makeupDateTime}
+                              onChange={(e) => handleMakeupFieldChange(item.id, item, 'makeupDateTime', e.target.value)}
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold text-slate-400 mb-0.5">보강 선생님</label>
+                            <select
+                              value={draft.makeupTeacher}
+                              onChange={(e) => handleMakeupFieldChange(item.id, item, 'makeupTeacher', e.target.value)}
+                              className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
+                            >
+                              {STAFF_LIST.map(t => (
+                                <option key={t} value={t}>{t}</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="sm:col-span-5">
+                            <label className="block text-[10px] font-bold text-slate-400 mb-0.5">보강 내용</label>
+                            <input
+                              type="text"
+                              placeholder="보강할 교재/단원 내용 입력"
+                              value={draft.makeupContent}
+                              onChange={(e) => handleMakeupFieldChange(item.id, item, 'makeupContent', e.target.value)}
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2 sm:pt-4">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveMakeupSchedule(item)}
+                              className="w-full py-1.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
+                            >
+                              일정 저장
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* 보강 완료된 내역 (접어두기 기본 · 필요 시 확인/영구삭제) */}
+              {completedMakeups.length > 0 && (
+                <div className="pt-4 border-t border-dashed border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setShowCompletedMakeups(!showCompletedMakeups)}
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200/80 rounded-xl text-xs font-bold text-slate-600"
+                  >
+                    <span>보강 완료된 기록 ({completedMakeups.length}건)</span>
+                    <span className="flex items-center gap-1">
+                      {showCompletedMakeups ? (
+                        <>접어두기 <ChevronUp className="w-4 h-4" /></>
+                      ) : (
+                        <>펼쳐보기 <ChevronDown className="w-4 h-4" /></>
+                      )}
+                    </span>
+                  </button>
+
+                  {showCompletedMakeups && (
+                    <div className="mt-2.5 space-y-2">
+                      {completedMakeups.map(item => (
+                        <div
+                          key={item.id}
+                          className="bg-white/80 p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"
+                        >
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-slate-700 line-through">
+                              {item.studentName} ({item.grade})
+                            </span>
+                            <span>결석: {item.absenceDate}</span>
+                            {item.makeupDateTime && <span>· 보강: {item.makeupDateTime}</span>}
+                            {item.makeupTeacher && <span>({item.makeupTeacher})</span>}
+                            {item.makeupContent && <span>· {item.makeupContent}</span>}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreMakeup(item)}
+                              className="text-indigo-600 hover:underline font-semibold"
+                            >
+                              미완료로 복구
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMakeup(item.id)}
+                              className="text-red-500 hover:underline font-semibold"
+                            >
+                              영구 삭제
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* ================= 1. 교재 수납 현황 (원장 전용) ================= */}
         {isDirector && activeTab === 'dashboard' && (
           <>
@@ -1843,7 +2607,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 4. 일일 수업일지 (반별 연속 일괄 입력 + 개별 1명 입력) ================= */}
+        {/* ================= 4. 일일 수업일지 ================= */}
         {activeTab === 'logs' && (
           <div className="space-y-6">
             <div className="bg-white p-2 rounded-2xl border border-slate-200 flex gap-2 shadow-2xs">
