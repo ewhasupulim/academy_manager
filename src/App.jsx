@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { initializeApp } from 'firebase/app';
 import { 
   getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, 
@@ -224,6 +224,19 @@ export default function App() {
     showToast(`${selectedIds.length}건 일괄 입금완료 처리되었습니다.`);
   };
 
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`선택한 ${selectedIds.length}건의 교재 내역을 정말 삭제하시겠습니까?\n(삭제 후에는 복구할 수 없습니다.)`)) return;
+    const batch = writeBatch(db);
+    selectedIds.forEach((id) => {
+      batch.delete(doc(db, COLLECTION_NAME, id));
+    });
+    await batch.commit();
+    const deletedCount = selectedIds.length;
+    setSelectedIds([]);
+    showToast(`${deletedCount}건이 일괄 삭제되었습니다.`);
+  };
+
   const copyBillingMessage = (item) => {
     const priceText = item.price ? `${item.price.toLocaleString()}원` : '교재비';
     const msg = `[학원 안내] 안녕하세요, ${item.studentName} 학생 학부모님.\n새 교재 <${item.bookTitle}>가 배정되어 안내드립니다.\n■ 교재비: ${priceText}\n확인 후 입금 부탁드립니다. 감사합니다.`;
@@ -335,7 +348,6 @@ export default function App() {
     });
   }, [textbookRecords, gradeFilter, statusFilter, searchQuery]);
 
-  // 학년별 고정 일괄 선택/해제 핸들러
   const handleToggleGradeSelect = (targetGrade) => {
     const targetIds = textbookRecords
       .filter(r => targetGrade === '전체' || r.grade === targetGrade)
@@ -495,7 +507,6 @@ export default function App() {
                 />
               </div>
 
-              {/* 학년 보기 필터 */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 <span className="text-[11px] font-bold text-slate-400 mr-1 whitespace-nowrap">보기:</span>
                 {grades.map((g) => (
@@ -513,7 +524,6 @@ export default function App() {
                 ))}
               </div>
 
-              {/* 학년별 고정 일괄 체크 버튼 */}
               <div className="pt-2.5 border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto pb-1">
                 <span className="text-[11px] font-bold text-indigo-600 mr-1 whitespace-nowrap flex items-center gap-1">
                   <CheckSquare className="w-3.5 h-3.5" />
@@ -549,14 +559,23 @@ export default function App() {
             </div>
 
             {selectedIds.length > 0 && (
-              <div className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl mb-4 flex items-center justify-between shadow-sm">
+              <div className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl mb-4 flex flex-wrap items-center justify-between gap-2 shadow-sm">
                 <span className="text-sm font-medium">{selectedIds.length}건 선택됨</span>
-                <button
-                  onClick={handleBulkPaid}
-                  className="bg-amber-300 text-slate-900 px-3 py-1 rounded-lg text-xs font-bold hover:bg-amber-200"
-                >
-                  선택 항목 노란색(입금완료) 변경
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleBulkPaid}
+                    className="bg-amber-300 text-slate-900 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-amber-200"
+                  >
+                    선택 항목 노란색(입금완료) 변경
+                  </button>
+                  <button
+                    onClick={handleBulkDelete}
+                    className="bg-red-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-red-600 flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    선택 항목 일괄 삭제
+                  </button>
+                </div>
               </div>
             )}
 
