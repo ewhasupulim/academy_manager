@@ -8,7 +8,7 @@ import {
   BookOpen, CheckCircle2, Clock, Copy, Plus, Search, 
   Users, FileSpreadsheet, Trash2, X, Check, RefreshCw, CheckSquare,
   ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
-  KeyRound, Edit3, Calendar, UserCheck
+  KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -100,7 +100,7 @@ const INITIAL_RAW_DATA = `김윤지\t중1\t\t
 고지완\t초6\t수력6-1\t리더기본6-1
 곽주하\t초6\t\t
 김윤서\t초6\t\t
-김정윤\t초6\t수력6-1\t
+김정윤\t초6\t수력6-1\t리더기본6-1
 김지아\t초6\t\t
 박가은\t초6\t\t
 이서연\t초6\t\t
@@ -158,6 +158,11 @@ export default function App() {
   const [newPrice, setNewPrice] = useState('');
   const [pasteText, setPasteText] = useState('');
 
+  // 신규 학생 등록 상태 (담당 학생 배정 탭)
+  const [regStudentName, setRegStudentName] = useState('');
+  const [regStudentGrade, setRegStudentGrade] = useState('초5');
+  const [regStudentTeacher, setRegStudentTeacher] = useState('');
+
   // 일일 수업일지 입력 상태
   const [logDate, setLogDate] = useState(getTodayStr());
   const [logTeacher, setLogTeacher] = useState('원장');
@@ -206,6 +211,7 @@ export default function App() {
   useEffect(() => {
     if (currentUser) {
       setLogTeacher(currentUser);
+      setRegStudentTeacher(currentUser === '원장' ? '' : currentUser);
       if (currentUser === '원장') {
         setActiveTab('dashboard');
         setFilterLogTeacher('전체');
@@ -304,19 +310,77 @@ export default function App() {
     showToast('비밀번호가 변경되었습니다.');
   };
 
+  // --- 신규 학생 등록 & 퇴원생 삭제 로직 ---
+  const handleRegisterNewStudent = async (e) => {
+    e.preventDefault();
+    const cleanName = regStudentName.trim();
+    if (!cleanName) return;
+
+    const docId = `${cleanName}_${regStudentGrade}`;
+    const alreadyExists = allRosterStudents.some(s => s.key === docId);
+    if (alreadyExists) {
+      alert(`${cleanName}(${regStudentGrade}) 학생은 이미 명단에 등록되어 있습니다.`);
+      return;
+    }
+
+    await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+      studentName: cleanName,
+      grade: regStudentGrade,
+      teacher: regStudentTeacher || '',
+      updatedAt: Date.now()
+    });
+
+    setRegStudentName('');
+    showToast(
+      regStudentTeacher
+        ? `신규 학생 ${cleanName}(${regStudentGrade}) → ${regStudentTeacher} 담당으로 등록되었습니다.`
+        : `신규 학생 ${cleanName}(${regStudentGrade})이 명단에 등록되었습니다.`
+    );
+  };
+
+  const handleWithdrawStudent = async (studentName, grade) => {
+    if (!window.confirm(
+      `[${studentName} (${grade})] 학생을 퇴원 처리(명단에서 삭제)하시겠습니까?\n\n` +
+      `• 전체 학생 명단, 일지, 월말 보고서에서 모두 삭제됩니다.\n` +
+      `• 삭제 후에는 복구할 수 없습니다.`
+    )) return;
+
+    try {
+      const batch = writeBatch(db);
+      const assignDocId = `${studentName}_${grade}`;
+      batch.delete(doc(db, STUDENT_TEACHER_COLLECTION, assignDocId));
+
+      records
+        .filter(r => r.studentName === studentName && r.grade === grade)
+        .forEach(r => batch.delete(doc(db, COLLECTION_NAME, r.id)));
+
+      dailyLogs
+        .filter(l => l.studentName === studentName && l.grade === grade)
+        .forEach(l => batch.delete(doc(db, LOGS_COLLECTION, l.id)));
+
+      Object.keys(monthlyDrafts)
+        .filter(id => id.endsWith(`_${studentName}_${grade}`))
+        .forEach(id => batch.delete(doc(db, REPORTS_COLLECTION, id)));
+
+      await batch.commit();
+      showToast(`${studentName}(${grade}) 학생이 퇴원(삭제) 처리되었습니다.`);
+    } catch (err) {
+      alert('퇴원 처리 중 오류가 발생했습니다.\n' + err.message);
+    }
+  };
+
   // --- 담당 학생 배정 로직 ---
   const handleAssignTeacher = async (studentName, grade, teacherName) => {
     const docId = `${studentName}_${grade}`;
+    await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+      studentName,
+      grade,
+      teacher: teacherName || '',
+      updatedAt: Date.now()
+    });
     if (!teacherName) {
-      await deleteDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId));
       showToast(`${studentName}(${grade}) 학생의 담당 배정이 해제되었습니다.`);
     } else {
-      await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
-        studentName,
-        grade,
-        teacher: teacherName,
-        updatedAt: Date.now()
-      });
       showToast(`${studentName}(${grade}) → ${teacherName} 담당으로 배정되었습니다.`);
     }
   };
@@ -340,7 +404,6 @@ export default function App() {
         grade = cols[1];
         teacherRaw = cols[2];
       } else {
-        // 학년이 생략된 경우 기존 명단에서 학년 자동 찾기
         const matched = allRosterStudents.find(s => s.studentName === studentName);
         if (matched) grade = matched.grade;
         teacherRaw = cols[1];
@@ -652,9 +715,8 @@ export default function App() {
         createdAt: Date.now()
       });
 
-      // 아직 담당 선생님이 미배정된 학생이면 작성한 선생님을 자동으로 담당 연결
       const assignKey = `${logStudentName.trim()}_${resolvedGrade}`;
-      if (!studentTeachers[assignKey] && resolvedGrade !== '미지정') {
+      if (!studentTeachers[assignKey]?.teacher && resolvedGrade !== '미지정') {
         await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, assignKey), {
           studentName: logStudentName.trim(),
           grade: resolvedGrade,
@@ -791,7 +853,6 @@ export default function App() {
     );
   }, [allRosterStudents, gradeFilter, searchQuery]);
 
-  // 일일 일지 작성창에 보여줄 학생 버튼 목록 (내 담당 학생 우선 vs 전체 학생)
   const quickSelectStudentsForLog = useMemo(() => {
     const baseList = showAllStudentsInLog
       ? allRosterStudents
@@ -805,7 +866,6 @@ export default function App() {
     return allRosterStudents.filter(s => s.assignedTeacher === logTeacher).length;
   }, [allRosterStudents, logTeacher]);
 
-  // 최근 입력한 반 목록 (빠른 버튼용)
   const recentClasses = useMemo(() => {
     const set = new Set();
     dailyLogs.forEach(l => {
@@ -814,7 +874,6 @@ export default function App() {
     return Array.from(set).slice(0, 8);
   }, [dailyLogs]);
 
-  // 필터링된 일일 일지 목록
   const filteredDailyLogs = useMemo(() => {
     return dailyLogs.filter(l => {
       if (filterLogDate && l.date !== filterLogDate) return false;
@@ -825,7 +884,6 @@ export default function App() {
     });
   }, [dailyLogs, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
 
-  // 월말 보고서 학생별 자동 취합 데이터 (담당 선생님 기준 분류 포함)
   const monthlyReportList = useMemo(() => {
     const monthLogs = dailyLogs.filter(l => (l.date || '').startsWith(reportMonth));
     const logsByStudent = new Map();
@@ -848,7 +906,6 @@ export default function App() {
           if (reportTeacherFilter === '미배정') {
             return !stu.assignedTeacher;
           }
-          // 담당 선생님으로 배정되었거나, 해당 선생님이 이번 달 일지를 작성한 학생 포함
           return stu.assignedTeacher === reportTeacherFilter || stuLogs.some(l => l.teacher === reportTeacherFilter);
         }
         return true;
@@ -901,7 +958,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
       .sort((a, b) => (b.logs.length > 0 ? 1 : 0) - (a.logs.length > 0 ? 1 : 0) || a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName));
   }, [allRosterStudents, dailyLogs, reportMonth, gradeFilter, searchQuery, reportTeacherFilter, monthlyDrafts]);
 
-  // 담당 배정 탭용 필터링 목록
   const filteredAssignStudents = useMemo(() => {
     return allRosterStudents.filter(stu => {
       if (gradeFilter !== '전체' && stu.grade !== gradeFilter) return false;
@@ -1224,7 +1280,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
             }`}
           >
             <UserCheck className="w-4 h-4" />
-            담당 학생 배정
+            학생 등록·배정 ({allRosterStudents.length})
           </button>
         </div>
       </header>
@@ -1579,7 +1635,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 4. 일일 수업일지 (선생님별 담당 학생 연동) ================= */}
+        {/* ================= 4. 일일 수업일지 ================= */}
         {activeTab === 'logs' && (
           <div className="space-y-6">
             <form onSubmit={handleSaveDailyLog} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
@@ -1661,7 +1717,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 </div>
               )}
 
-              {/* 담당 학생 우선 빠른 선택 박스 */}
               <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
@@ -1733,7 +1788,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                       onClick={() => setActiveTab('assign')}
                       className="text-indigo-600 font-bold underline"
                     >
-                      담당 학생 배정하러 가기 →
+                      학생 등록·배정하러 가기 →
                     </button>
                   </div>
                 )}
@@ -1750,7 +1805,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 </div>
               </div>
 
-              {/* 3칸 입력: 1. 진도 상황 / 2. 수업 태도 및 특이사항 / 3. 숙제 */}
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1800,7 +1854,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </button>
             </form>
 
-            {/* 작성된 일일 일지 내역 조회 */}
             <div className="space-y-3">
               <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1926,7 +1979,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 5. 월말 보고서 (선생님별 분류 자동 취합) ================= */}
+        {/* ================= 5. 월말 보고서 ================= */}
         {activeTab === 'report' && (
           <div className="space-y-4">
             <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
@@ -1996,7 +2049,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
 
             {monthlyReportList.length === 0 ? (
               <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">
-                해당 조건에 맞는 담당 학생이 없습니다. [담당 학생 배정] 탭에서 학생을 배정해 주세요.
+                해당 조건에 맞는 담당 학생이 없습니다. [학생 등록·배정] 탭에서 학생을 배정해 주세요.
               </div>
             ) : (
               <div className="space-y-4">
@@ -2081,21 +2134,63 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 6. 담당 학생 배정 탭 ================= */}
+        {/* ================= 6. 신규 학생 등록 · 담당 배정 · 퇴원생 삭제 탭 ================= */}
         {activeTab === 'assign' && (
           <div className="space-y-5">
-            {/* 선생님별 배정 현황 요약 카드 */}
+            {/* 신규 학생 등록 카드 */}
+            <form onSubmit={handleRegisterNewStudent} className="bg-white p-4 rounded-xl border border-indigo-200 shadow-2xs space-y-3">
+              <h2 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                <UserPlus className="w-4 h-4 text-indigo-600" />
+                신규 학생 등록
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="학생 이름 (예: 홍길동)"
+                  value={regStudentName}
+                  onChange={(e) => setRegStudentName(e.target.value)}
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                />
+                <select
+                  value={regStudentGrade}
+                  onChange={(e) => setRegStudentGrade(e.target.value)}
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                >
+                  {grades.filter(g => g !== '전체').map(g => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
+                <select
+                  value={regStudentTeacher}
+                  onChange={(e) => setRegStudentTeacher(e.target.value)}
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                >
+                  <option value="">담당 선생님 선택 (미배정)</option>
+                  {STAFF_LIST.map(st => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg text-sm flex items-center justify-center gap-1"
+                >
+                  <Plus className="w-4 h-4" />
+                  신규 등록
+                </button>
+              </div>
+            </form>
+
+            {/* 선생님별 배정 현황 요약 및 필터 */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-bold text-slate-900 text-base flex items-center gap-1.5">
-                    <UserCheck className="w-5 h-5 text-indigo-600" />
-                    선생님별 담당 학생 분류
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    학생별 담당 선생님을 지정하면 각 선생님 로그인 시 본인 학생만 따로 분류되어 보입니다.
-                  </p>
-                </div>
+              <div>
+                <h2 className="font-bold text-slate-900 text-base flex items-center gap-1.5">
+                  <UserCheck className="w-5 h-5 text-indigo-600" />
+                  선생님별 담당 배정 · 퇴원생 삭제 ({allRosterStudents.length}명)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  학생별 담당 선생님을 지정하거나, 퇴원한 학생은 오른쪽 [퇴원(삭제)] 버튼으로 명단에서 제외하세요.
+                </p>
               </div>
 
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -2150,7 +2245,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </div>
             </div>
 
-            {/* 학생별 담당 선생님 버튼 선택 목록 */}
+            {/* 학생별 담당 선생님 선택 및 퇴원(삭제) 버튼 목록 */}
             <div className="space-y-2">
               {filteredAssignStudents.map(stu => (
                 <div
@@ -2164,7 +2259,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                     </span>
                     {stu.assignedTeacher ? (
                       <span className="text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
-                        현재: {stu.assignedTeacher}
+                        담당: {stu.assignedTeacher}
                       </span>
                     ) : (
                       <span className="text-xs text-slate-400">미배정</span>
@@ -2189,6 +2284,16 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                         </button>
                       );
                     })}
+
+                    <button
+                      type="button"
+                      onClick={() => handleWithdrawStudent(stu.studentName, stu.grade)}
+                      className="ml-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 flex items-center gap-1"
+                      title="퇴원 처리 (전체 명단에서 삭제)"
+                    >
+                      <UserMinus className="w-3.5 h-3.5" />
+                      퇴원(삭제)
+                    </button>
                   </div>
                 </div>
               ))}
@@ -2198,10 +2303,10 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
             <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
                 <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                엑셀 붙여넣기로 담당 선생님 한 번에 배정하기
+                엑셀 붙여넣기로 신규 등록 및 담당 선생님 일괄 배정하기
               </h3>
               <p className="text-xs text-slate-500 leading-relaxed">
-                엑셀에서 <strong>[학생명 / 학년 / 담당선생님]</strong> 열을 복사(Ctrl+C)해서 붙여넣으세요. (예: <code>손아윤 / 중1 / 박수민T</code>)
+                엑셀에서 <strong>[학생명 / 학년 / 담당선생님]</strong> 열을 복사(Ctrl+C)해서 붙여넣으세요. 기존에 없는 신규 학생도 자동으로 함께 등록됩니다.
               </p>
               <textarea
                 rows={4}
@@ -2215,7 +2320,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 onClick={handleBulkAssignPaste}
                 className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-lg text-xs"
               >
-                붙여넣은 담당 명단 일괄 적용하기
+                붙여넣은 명단 일괄 적용하기
               </button>
             </div>
           </div>
