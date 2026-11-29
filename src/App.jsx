@@ -8,7 +8,7 @@ import {
   BookOpen, CheckCircle2, Clock, Copy, Plus, Search, 
   Users, FileSpreadsheet, Trash2, X, Check, RefreshCw, CheckSquare,
   ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
-  KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus
+  KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -158,12 +158,16 @@ export default function App() {
   const [newPrice, setNewPrice] = useState('');
   const [pasteText, setPasteText] = useState('');
 
-  // 신규 학생 등록 상태 (담당 학생 배정 탭)
+  // 신규 학생 등록 상태 (학생 등록·배정 탭)
   const [regStudentName, setRegStudentName] = useState('');
   const [regStudentGrade, setRegStudentGrade] = useState('초5');
   const [regStudentTeacher, setRegStudentTeacher] = useState('');
+  const [regStudentClass, setRegStudentClass] = useState('');
 
-  // 일일 수업일지 입력 상태
+  // 일일 수업일지 모드 ('batch' = 반별 연속 일괄 입력, 'single' = 개별 1명 입력)
+  const [logEntryMode, setLogEntryMode] = useState('batch');
+
+  // 일일 수업일지 공통/개별 입력 상태
   const [logDate, setLogDate] = useState(getTodayStr());
   const [logTeacher, setLogTeacher] = useState('원장');
   const [logClassTime, setLogClassTime] = useState('');
@@ -174,6 +178,15 @@ export default function App() {
   const [logHomework, setLogHomework] = useState('');
   const [editingLogId, setEditingLogId] = useState(null);
   const [showAllStudentsInLog, setShowAllStudentsInLog] = useState(false);
+
+  // 반별 연속 일괄 입력 전용 상태
+  const [selectedBatchClass, setSelectedBatchClass] = useState('');
+  const [newBatchClassInput, setNewBatchClassInput] = useState('');
+  const [batchEntries, setBatchEntries] = useState({});
+  const [commonProgress, setCommonProgress] = useState('');
+  const [commonHomework, setCommonHomework] = useState('');
+  const [showClassRosterPicker, setShowClassRosterPicker] = useState(false);
+  const [classPickerSearch, setClassPickerSearch] = useState('');
 
   // 일일 일지 조회 필터
   const [filterLogDate, setFilterLogDate] = useState('');
@@ -310,6 +323,91 @@ export default function App() {
     showToast('비밀번호가 변경되었습니다.');
   };
 
+  // --- 전체 학생 명단 (교재 DB + 일지 DB + 배정 DB 통합, 반 정보 포함) ---
+  const allRosterStudents = useMemo(() => {
+    // 일지 기록에서 가장 최근의 반(classTime) 추출
+    const latestClassFromLogs = {};
+    dailyLogs.forEach(l => {
+      if (l.studentName && l.classTime) {
+        const key = `${l.studentName}_${l.grade || '미지정'}`;
+        if (!latestClassFromLogs[key]) {
+          latestClassFromLogs[key] = l.classTime;
+        }
+      }
+    });
+
+    const map = new Map();
+    records.forEach(r => {
+      const key = `${r.studentName}_${r.grade}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          studentName: r.studentName,
+          grade: r.grade,
+          items: [],
+          assignedTeacher: studentTeachers[key]?.teacher || '',
+          classTime: studentTeachers[key]?.classTime || latestClassFromLogs[key] || ''
+        });
+      }
+      if (r.bookTitle && r.paymentStatus !== 'none') {
+        map.get(key).items.push(r);
+      }
+    });
+    dailyLogs.forEach(l => {
+      const key = `${l.studentName}_${l.grade}`;
+      if (!map.has(key) && l.studentName) {
+        map.set(key, {
+          key,
+          studentName: l.studentName,
+          grade: l.grade || '미지정',
+          items: [],
+          assignedTeacher: studentTeachers[key]?.teacher || '',
+          classTime: studentTeachers[key]?.classTime || l.classTime || ''
+        });
+      }
+    });
+    Object.values(studentTeachers).forEach(st => {
+      const key = `${st.studentName}_${st.grade}`;
+      if (!map.has(key) && st.studentName) {
+        map.set(key, {
+          key,
+          studentName: st.studentName,
+          grade: st.grade || '미지정',
+          items: [],
+          assignedTeacher: st.teacher || '',
+          classTime: st.classTime || latestClassFromLogs[key] || ''
+        });
+      }
+    });
+    return Array.from(map.values()).sort(
+      (a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName)
+    );
+  }, [records, dailyLogs, studentTeachers]);
+
+  // 등록된 모든 반(요일/시간) 목록 및 반별 인원수
+  const availableClasses = useMemo(() => {
+    const classMap = new Map();
+    allRosterStudents.forEach(stu => {
+      if (stu.classTime) {
+        classMap.set(stu.classTime, (classMap.get(stu.classTime) || 0) + 1);
+      }
+    });
+    dailyLogs.forEach(l => {
+      if (l.classTime && !classMap.has(l.classTime)) {
+        classMap.set(l.classTime, 0);
+      }
+    });
+    return Array.from(classMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [allRosterStudents, dailyLogs]);
+
+  // 선택된 반의 학생 목록
+  const studentsInBatchClass = useMemo(() => {
+    if (!selectedBatchClass) return [];
+    return allRosterStudents.filter(s => s.classTime === selectedBatchClass);
+  }, [allRosterStudents, selectedBatchClass]);
+
   // --- 신규 학생 등록 & 퇴원생 삭제 로직 ---
   const handleRegisterNewStudent = async (e) => {
     e.preventDefault();
@@ -327,15 +425,12 @@ export default function App() {
       studentName: cleanName,
       grade: regStudentGrade,
       teacher: regStudentTeacher || '',
+      classTime: regStudentClass.trim() || '',
       updatedAt: Date.now()
     });
 
     setRegStudentName('');
-    showToast(
-      regStudentTeacher
-        ? `신규 학생 ${cleanName}(${regStudentGrade}) → ${regStudentTeacher} 담당으로 등록되었습니다.`
-        : `신규 학생 ${cleanName}(${regStudentGrade})이 명단에 등록되었습니다.`
-    );
+    showToast(`신규 학생 ${cleanName}(${regStudentGrade})이 등록되었습니다.`);
   };
 
   const handleWithdrawStudent = async (studentName, grade) => {
@@ -369,20 +464,39 @@ export default function App() {
     }
   };
 
-  // --- 담당 학생 배정 로직 ---
+  // --- 담당 선생님 및 반 배정 로직 ---
   const handleAssignTeacher = async (studentName, grade, teacherName) => {
     const docId = `${studentName}_${grade}`;
+    const existingClass = studentTeachers[docId]?.classTime || '';
     await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
       studentName,
       grade,
       teacher: teacherName || '',
+      classTime: existingClass,
       updatedAt: Date.now()
-    });
+    }, { merge: true });
     if (!teacherName) {
       showToast(`${studentName}(${grade}) 학생의 담당 배정이 해제되었습니다.`);
     } else {
       showToast(`${studentName}(${grade}) → ${teacherName} 담당으로 배정되었습니다.`);
     }
+  };
+
+  const handleUpdateStudentClass = async (studentName, grade, newClassVal) => {
+    const docId = `${studentName}_${grade}`;
+    const existingTeacher = studentTeachers[docId]?.teacher || '';
+    await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+      studentName,
+      grade,
+      teacher: existingTeacher,
+      classTime: newClassVal.trim(),
+      updatedAt: Date.now()
+    }, { merge: true });
+    showToast(
+      newClassVal.trim()
+        ? `${studentName}(${grade}) → [${newClassVal.trim()}] 반으로 설정되었습니다.`
+        : `${studentName}(${grade}) 학생의 반 지정이 해제되었습니다.`
+    );
   };
 
   const handleBulkAssignPaste = async () => {
@@ -399,28 +513,33 @@ export default function App() {
 
       let grade = '미지정';
       let teacherRaw = '';
+      let classRaw = '';
 
       if (cols.length >= 3 && /^(초|중|고)\d/.test(cols[1])) {
         grade = cols[1];
-        teacherRaw = cols[2];
+        teacherRaw = cols[2] || '';
+        classRaw = cols[3] || '';
       } else {
         const matched = allRosterStudents.find(s => s.studentName === studentName);
         if (matched) grade = matched.grade;
-        teacherRaw = cols[1];
+        teacherRaw = cols[1] || '';
+        classRaw = cols[2] || '';
       }
 
       const matchedStaff = STAFF_LIST.find(
         st => st === teacherRaw || st.replace('T', '') === teacherRaw.replace('T', '')
       );
 
-      if (matchedStaff) {
+      if (matchedStaff || classRaw) {
         const docId = `${studentName}_${grade}`;
+        const existing = studentTeachers[docId] || {};
         batch.set(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
           studentName,
           grade,
-          teacher: matchedStaff,
+          teacher: matchedStaff || existing.teacher || '',
+          classTime: classRaw || existing.classTime || '',
           updatedAt: Date.now()
-        });
+        }, { merge: true });
         count++;
       }
     });
@@ -428,9 +547,9 @@ export default function App() {
     if (count > 0) {
       await batch.commit();
       setAssignPasteText('');
-      showToast(`총 ${count}명의 담당 선생님이 일괄 배정되었습니다.`);
+      showToast(`총 ${count}명의 담당 선생님·반 정보가 일괄 적용되었습니다.`);
     } else {
-      alert('인식된 데이터가 없습니다. 엑셀에서 [학생명 / 학년 / 담당선생님] 열을 복사해 붙여넣어 주세요.\n(선생님 이름: 원장, 박수민T, 최유민T, 임옥선T, 문세영T)');
+      alert('인식된 데이터가 없습니다. 엑셀에서 [학생명 / 학년 / 담당선생님 / 반] 열을 복사해 붙여넣어 주세요.');
     }
   };
 
@@ -678,7 +797,129 @@ export default function App() {
     showToast('삭제되었습니다.');
   };
 
-  // --- 일일 수업일지 저장/수정/삭제 ---
+  // --- 반별 연속 일괄 입력 핸들러 ---
+  const handleBatchFieldChange = (studentKey, field, value) => {
+    setBatchEntries(prev => ({
+      ...prev,
+      [studentKey]: {
+        ...(prev[studentKey] || { progress: '', attitude: '', homework: '' }),
+        [field]: value
+      }
+    }));
+  };
+
+  const handleApplyCommonToBatch = () => {
+    if (!commonProgress.trim() && !commonHomework.trim()) {
+      alert('공통으로 채울 진도 또는 숙제를 먼저 입력해 주세요.');
+      return;
+    }
+    if (studentsInBatchClass.length === 0) return;
+
+    setBatchEntries(prev => {
+      const next = { ...prev };
+      studentsInBatchClass.forEach(stu => {
+        const cur = next[stu.key] || { progress: '', attitude: '', homework: '' };
+        next[stu.key] = {
+          ...cur,
+          progress: commonProgress.trim() ? commonProgress.trim() : cur.progress,
+          homework: commonHomework.trim() ? commonHomework.trim() : cur.homework
+        };
+      });
+      return next;
+    });
+    showToast(`[${selectedBatchClass}] 반 ${studentsInBatchClass.length}명 칸에 공통 내용이 채워졌습니다.`);
+  };
+
+  const handleFillPreviousLog = (stu) => {
+    const prevLog = dailyLogs.find(
+      l => l.studentName === stu.studentName && l.grade === stu.grade
+    );
+    if (!prevLog) {
+      showToast(`${stu.studentName} 학생의 이전 수업 일지 기록이 없습니다.`);
+      return;
+    }
+    setBatchEntries(prev => ({
+      ...prev,
+      [stu.key]: {
+        progress: prevLog.progress || '',
+        attitude: '',
+        homework: prevLog.homework || ''
+      }
+    }));
+    showToast(`${stu.studentName} 학생의 직전 수업(${prevLog.date}) 진도·숙제를 불러왔습니다.`);
+  };
+
+  const handleSaveBatchLogs = async (e) => {
+    e.preventDefault();
+    if (!selectedBatchClass) {
+      alert('먼저 위에서 반(예: 월수금3, 화목3)을 선택해 주세요.');
+      return;
+    }
+
+    const validItems = studentsInBatchClass
+      .map(stu => ({
+        stu,
+        entry: batchEntries[stu.key] || { progress: '', attitude: '', homework: '' }
+      }))
+      .filter(({ entry }) =>
+        (entry.progress || '').trim() ||
+        (entry.attitude || '').trim() ||
+        (entry.homework || '').trim()
+      );
+
+    if (validItems.length === 0) {
+      alert('입력된 내용이 없습니다. 최소 1명 이상의 진도, 태도, 또는 숙제를 입력해 주세요.');
+      return;
+    }
+
+    try {
+      const batch = writeBatch(db);
+      const now = Date.now();
+
+      validItems.forEach(({ stu, entry }, idx) => {
+        const newId = `log_${now}_${idx}`;
+        batch.set(doc(db, LOGS_COLLECTION, newId), {
+          date: logDate,
+          teacher: logTeacher,
+          classTime: selectedBatchClass,
+          grade: stu.grade || '미지정',
+          studentName: stu.studentName,
+          progress: (entry.progress || '').trim(),
+          attitude: (entry.attitude || '').trim(),
+          homework: (entry.homework || '').trim(),
+          createdAt: now + idx,
+          updatedAt: now + idx
+        });
+      });
+
+      await batch.commit();
+
+      // 저장된 학생들의 입력칸 비우기
+      setBatchEntries(prev => {
+        const next = { ...prev };
+        validItems.forEach(({ stu }) => {
+          delete next[stu.key];
+        });
+        return next;
+      });
+      setCommonProgress('');
+      setCommonHomework('');
+
+      showToast(`[${selectedBatchClass}] 반 ${validItems.length}명의 수업 일지가 한 번에 저장되었습니다!`);
+    } catch (err) {
+      alert('일괄 저장 중 오류가 발생했습니다.\n' + err.message);
+    }
+  };
+
+  const handleCreateNewBatchClass = () => {
+    const trimmed = newBatchClassInput.trim();
+    if (!trimmed) return;
+    setSelectedBatchClass(trimmed);
+    setNewBatchClassInput('');
+    setShowClassRosterPicker(true);
+  };
+
+  // --- 개별 1명 수업일지 저장/수정/삭제 ---
   const handleSaveDailyLog = async (e) => {
     e.preventDefault();
     if (!logStudentName.trim()) {
@@ -691,11 +932,12 @@ export default function App() {
     }
 
     const resolvedGrade = logGrade === '전체' ? '미지정' : logGrade;
+    const trimmedClass = logClassTime.trim();
 
     const payload = {
       date: logDate,
       teacher: logTeacher,
-      classTime: logClassTime.trim(),
+      classTime: trimmedClass,
       grade: resolvedGrade,
       studentName: logStudentName.trim(),
       progress: logProgress.trim(),
@@ -716,13 +958,15 @@ export default function App() {
       });
 
       const assignKey = `${logStudentName.trim()}_${resolvedGrade}`;
-      if (!studentTeachers[assignKey]?.teacher && resolvedGrade !== '미지정') {
+      if (resolvedGrade !== '미지정') {
+        const existing = studentTeachers[assignKey] || {};
         await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, assignKey), {
           studentName: logStudentName.trim(),
           grade: resolvedGrade,
-          teacher: logTeacher,
+          teacher: existing.teacher || logTeacher,
+          classTime: trimmedClass || existing.classTime || '',
           updatedAt: Date.now()
-        });
+        }, { merge: true });
       }
 
       showToast(`${logStudentName.trim()} 학생 일일 일지가 저장되었습니다.`);
@@ -735,6 +979,7 @@ export default function App() {
   };
 
   const handleEditDailyLog = (log) => {
+    setLogEntryMode('single');
     setEditingLogId(log.id);
     setLogDate(log.date || getTodayStr());
     setLogTeacher(log.teacher || currentUser);
@@ -799,53 +1044,6 @@ export default function App() {
     }
   };
 
-  // 전체 학생 명단 (교재 DB + 일지 DB + 배정 DB 통합)
-  const allRosterStudents = useMemo(() => {
-    const map = new Map();
-    records.forEach(r => {
-      const key = `${r.studentName}_${r.grade}`;
-      if (!map.has(key)) {
-        map.set(key, {
-          key,
-          studentName: r.studentName,
-          grade: r.grade,
-          items: [],
-          assignedTeacher: studentTeachers[key]?.teacher || ''
-        });
-      }
-      if (r.bookTitle && r.paymentStatus !== 'none') {
-        map.get(key).items.push(r);
-      }
-    });
-    dailyLogs.forEach(l => {
-      const key = `${l.studentName}_${l.grade}`;
-      if (!map.has(key) && l.studentName) {
-        map.set(key, {
-          key,
-          studentName: l.studentName,
-          grade: l.grade || '미지정',
-          items: [],
-          assignedTeacher: studentTeachers[key]?.teacher || ''
-        });
-      }
-    });
-    Object.values(studentTeachers).forEach(st => {
-      const key = `${st.studentName}_${st.grade}`;
-      if (!map.has(key) && st.studentName) {
-        map.set(key, {
-          key,
-          studentName: st.studentName,
-          grade: st.grade || '미지정',
-          items: [],
-          assignedTeacher: st.teacher || ''
-        });
-      }
-    });
-    return Array.from(map.values()).sort(
-      (a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName)
-    );
-  }, [records, dailyLogs, studentTeachers]);
-
   const uniqueStudents = useMemo(() => {
     return allRosterStudents.filter(s => 
       (gradeFilter === '전체' || s.grade === gradeFilter) &&
@@ -865,14 +1063,6 @@ export default function App() {
   const myAssignedCount = useMemo(() => {
     return allRosterStudents.filter(s => s.assignedTeacher === logTeacher).length;
   }, [allRosterStudents, logTeacher]);
-
-  const recentClasses = useMemo(() => {
-    const set = new Set();
-    dailyLogs.forEach(l => {
-      if (l.classTime) set.add(l.classTime);
-    });
-    return Array.from(set).slice(0, 8);
-  }, [dailyLogs]);
 
   const filteredDailyLogs = useMemo(() => {
     return dailyLogs.filter(l => {
@@ -983,6 +1173,14 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
   const pendingCount = textbookRecords.filter(r => r.paymentStatus === 'pending').length;
   const paidCount = textbookRecords.filter(r => r.paymentStatus === 'paid').length;
   const grades = ['전체', '초2', '초3', '초4', '초5', '초6', '중1', '중2'];
+
+  // 반 일괄 입력에서 현재 채워진 학생 수 계산
+  const filledBatchStudentCount = useMemo(() => {
+    return studentsInBatchClass.filter(stu => {
+      const entry = batchEntries[stu.key];
+      return entry && ((entry.progress || '').trim() || (entry.attitude || '').trim() || (entry.homework || '').trim());
+    }).length;
+  }, [studentsInBatchClass, batchEntries]);
 
   // --- 로그인 화면 ---
   if (!currentUser) {
@@ -1635,98 +1833,413 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 4. 일일 수업일지 ================= */}
+        {/* ================= 4. 일일 수업일지 (반별 연속 일괄 입력 + 개별 1명 입력) ================= */}
         {activeTab === 'logs' && (
           <div className="space-y-6">
-            <form onSubmit={handleSaveDailyLog} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base">
-                  <ClipboardList className="w-5 h-5 text-emerald-600" />
-                  {editingLogId ? '수업 일지 수정하기' : '오늘의 수업 일지 작성'}
-                </h2>
-                {editingLogId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingLogId(null);
-                      setLogStudentName('');
-                      setLogProgress('');
-                      setLogAttitude('');
-                      setLogHomework('');
-                    }}
-                    className="text-xs text-slate-500 underline"
-                  >
-                    수정 취소
-                  </button>
-                )}
-              </div>
+            {/* 입력 모드 전환 바 */}
+            <div className="bg-white p-2 rounded-2xl border border-slate-200 flex gap-2 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setLogEntryMode('batch');
+                  setEditingLogId(null);
+                }}
+                className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  logEntryMode === 'batch'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Layers className="w-4 h-4" />
+                반별 연속 일괄 입력 (추천)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLogEntryMode('single')}
+                className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  logEntryMode === 'single'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <ClipboardList className="w-4 h-4" />
+                개별 학생 1명 입력
+              </button>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">수업 날짜</label>
-                  <input
-                    type="date"
-                    value={logDate}
-                    onChange={(e) => setLogDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">담당 선생님</label>
-                  <select
-                    value={logTeacher}
-                    onChange={(e) => setLogTeacher(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
-                  >
-                    {STAFF_LIST.map(t => (
-                      <option key={t} value={t}>{t}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">반 (선택/입력)</label>
-                  <input
-                    type="text"
-                    placeholder="예: 월수금3, 화목3"
-                    value={logClassTime}
-                    onChange={(e) => setLogClassTime(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
-                </div>
-              </div>
-
-              {recentClasses.length > 0 && (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-semibold text-slate-400">자주 쓰는 반:</span>
-                  {recentClasses.map(cls => (
-                    <button
-                      key={cls}
-                      type="button"
-                      onClick={() => setLogClassTime(cls)}
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                        logClassTime === cls
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {cls}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+            {/* 모드 A: 반별 연속 일괄 입력 */}
+            {logEntryMode === 'batch' && (
+              <form onSubmit={handleSaveBatchLogs} className="bg-white p-5 rounded-2xl border border-emerald-200 shadow-2xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base">
+                    <Layers className="w-5 h-5 text-emerald-600" />
+                    반별 수업 일지 연속 입력
+                  </h2>
+                  <span className="text-xs text-slate-500">
+                    반을 누르면 해당 반 학생 전체가 아래에 펼쳐집니다
+                  </span>
+                </div>
+
+                {/* 날짜 & 담당선생님 */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">수업 날짜</label>
+                    <input
+                      type="date"
+                      value={logDate}
+                      onChange={(e) => setLogDate(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">담당 선생님</label>
+                    <select
+                      value={logTeacher}
+                      onChange={(e) => setLogTeacher(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
+                    >
+                      {STAFF_LIST.map(t => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* 반 선택 버튼 줄 */}
+                <div className="p-3.5 bg-emerald-50/60 rounded-xl border border-emerald-200 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-emerald-900">1단계 · 수업 반 선택</span>
+                    {selectedBatchClass && (
+                      <button
+                        type="button"
+                        onClick={() => setShowClassRosterPicker(!showClassRosterPicker)}
+                        className="text-xs font-bold text-indigo-700 bg-white px-2.5 py-1 rounded-lg border border-indigo-200 hover:bg-indigo-50"
+                      >
+                        {showClassRosterPicker ? '학생 추가창 닫기' : `+ [${selectedBatchClass}] 반 학생 추가/편집`}
+                      </button>
+                    )}
+                  </div>
+
+                  {availableClasses.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableClasses.map(cls => (
+                        <button
+                          key={cls.name}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBatchClass(cls.name);
+                            setShowClassRosterPicker(false);
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                            selectedBatchClass === cls.name
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400'
+                          }`}
+                        >
+                          {cls.name} ({cls.count}명)
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* 새 반 이름 바로 만들기 */}
+                  <div className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      placeholder="새 반 이름 입력 (예: 월수금3, 화목4:30)"
+                      value={newBatchClassInput}
+                      onChange={(e) => setNewBatchClassInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleCreateNewBatchClass();
+                        }
+                      }}
+                      className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateNewBatchClass}
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold whitespace-nowrap"
+                    >
+                      반 열기 / 만들기
+                    </button>
+                  </div>
+                </div>
+
+                {/* 반 학생 추가/편집 피커 */}
+                {selectedBatchClass && showClassRosterPicker && (
+                  <div className="p-3.5 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-indigo-950">
+                        [{selectedBatchClass}] 반에 포함할 학생 클릭 (초록색 = 현재 소속)
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="이름 검색..."
+                        value={classPickerSearch}
+                        onChange={(e) => setClassPickerSearch(e.target.value)}
+                        className="px-2.5 py-1 bg-white border border-indigo-200 rounded-lg text-xs w-36"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                      {allRosterStudents
+                        .filter(s => !classPickerSearch || s.studentName.includes(classPickerSearch))
+                        .map(stu => {
+                          const isInThisClass = stu.classTime === selectedBatchClass;
+                          return (
+                            <button
+                              key={`pick_${stu.key}`}
+                              type="button"
+                              onClick={() =>
+                                handleUpdateStudentClass(
+                                  stu.studentName,
+                                  stu.grade,
+                                  isInThisClass ? '' : selectedBatchClass
+                                )
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                                isInThisClass
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400'
+                              }`}
+                            >
+                              {isInThisClass ? `✓ ${stu.studentName}(${stu.grade})` : `${stu.studentName}(${stu.grade})`}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 선택된 반 학생들 연속 입력 리스트 */}
+                {selectedBatchClass && (
+                  <div className="space-y-3 pt-1">
+                    {studentsInBatchClass.length === 0 ? (
+                      <div className="p-6 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 space-y-2">
+                        <p className="text-xs text-slate-600 font-medium">
+                          아직 <strong>[{selectedBatchClass}]</strong> 반에 배정된 학생이 없습니다.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setShowClassRosterPicker(true)}
+                          className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold"
+                        >
+                          + 이 반에 학생 추가하기
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        {/* 반 공통 진도/숙제 일괄 채우기 도우미 */}
+                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                          <div className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
+                            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                            반 공통 내용 한 번에 채우기 (선택 사항)
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                            <input
+                              type="text"
+                              placeholder="공통 진도 (예: 단원평가 3회)"
+                              value={commonProgress}
+                              onChange={(e) => setCommonProgress(e.target.value)}
+                              className="sm:col-span-2 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                            />
+                            <input
+                              type="text"
+                              placeholder="공통 숙제 (예: 프린트 3장)"
+                              value={commonHomework}
+                              onChange={(e) => setCommonHomework(e.target.value)}
+                              className="sm:col-span-2 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleApplyCommonToBatch}
+                              className="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-xs font-bold"
+                            >
+                              전체 칸 채우기
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 학생별 연속 입력 카드 목록 */}
+                        <div className="space-y-2.5">
+                          {studentsInBatchClass.map((stu, idx) => {
+                            const entry = batchEntries[stu.key] || { progress: '', attitude: '', homework: '' };
+                            const hasContent = Boolean(
+                              (entry.progress || '').trim() ||
+                              (entry.attitude || '').trim() ||
+                              (entry.homework || '').trim()
+                            );
+                            return (
+                              <div
+                                key={`batch_row_${stu.key}`}
+                                className={`p-3 rounded-xl border transition-all ${
+                                  hasContent
+                                    ? 'bg-emerald-50/40 border-emerald-400 shadow-2xs'
+                                    : 'bg-white border-slate-200'
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs font-bold text-slate-400 w-5">{idx + 1}.</span>
+                                    <span className="font-extrabold text-sm text-slate-900">{stu.studentName}</span>
+                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                                      {stu.grade}
+                                    </span>
+                                    {hasContent && (
+                                      <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
+                                        입력됨
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleFillPreviousLog(stu)}
+                                      className="px-2 py-1 rounded text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                    >
+                                      직전 기록
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleBatchFieldChange(stu.key, 'attitude', '결석')}
+                                      className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100"
+                                    >
+                                      결석
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                  <input
+                                    type="text"
+                                    placeholder="1. 진도 상황"
+                                    value={entry.progress}
+                                    onChange={(e) => handleBatchFieldChange(stu.key, 'progress', e.target.value)}
+                                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder="2. 수업 태도 / 특이사항 (점수 등)"
+                                    value={entry.attitude}
+                                    onChange={(e) => handleBatchFieldChange(stu.key, 'attitude', e.target.value)}
+                                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder="3. 숙제"
+                                    value={entry.homework}
+                                    onChange={(e) => handleBatchFieldChange(stu.key, 'homework', e.target.value)}
+                                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <button
+                          type="submit"
+                          className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-sm sticky bottom-4 z-20"
+                        >
+                          [{selectedBatchClass}] 반 수업 일지 한 번에 저장하기 ({filledBatchStudentCount}명 입력됨)
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </form>
+            )}
+
+            {/* 모드 B: 개별 학생 1명 입력 */}
+            {logEntryMode === 'single' && (
+              <form onSubmit={handleSaveDailyLog} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base">
+                    <ClipboardList className="w-5 h-5 text-emerald-600" />
+                    {editingLogId ? '수업 일지 수정하기' : '개별 학생 수업 일지 작성'}
+                  </h2>
+                  {editingLogId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingLogId(null);
+                        setLogStudentName('');
+                        setLogProgress('');
+                        setLogAttitude('');
+                        setLogHomework('');
+                      }}
+                      className="text-xs text-slate-500 underline"
+                    >
+                      수정 취소
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">수업 날짜</label>
+                    <input
+                      type="date"
+                      value={logDate}
+                      onChange={(e) => setLogDate(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">담당 선생님</label>
+                    <select
+                      value={logTeacher}
+                      onChange={(e) => setLogTeacher(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
+                    >
+                      {STAFF_LIST.map(t => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">반 (선택/입력)</label>
+                    <input
+                      type="text"
+                      placeholder="예: 월수금3, 화목3"
+                      value={logClassTime}
+                      onChange={(e) => setLogClassTime(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                    />
+                  </div>
+                </div>
+
+                {availableClasses.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-semibold text-slate-400">등록된 반:</span>
+                    {availableClasses.map(cls => (
+                      <button
+                        key={cls.name}
+                        type="button"
+                        onClick={() => setLogClassTime(cls.name)}
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${
+                          logClassTime === cls.name
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {cls.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-emerald-700">
                       {showAllStudentsInLog
                         ? `전체 학생 명단 (${allRosterStudents.length}명)`
                         : `${logTeacher} 담당 학생 (${myAssignedCount}명)`}
                     </span>
-                  </div>
-                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setShowAllStudentsInLog(!showAllStudentsInLog)}
@@ -1735,125 +2248,112 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                       {showAllStudentsInLog ? `${logTeacher} 담당만 보기` : '전체 학생 보기 (대강)'}
                     </button>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  <span className="text-[11px] font-bold text-slate-500 mr-1 whitespace-nowrap">학년:</span>
-                  {grades.map(g => (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => setLogGrade(g)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
-                        logGrade === g ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 border border-slate-200'
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  ))}
-                </div>
-
-                {quickSelectStudentsForLog.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1">
-                    {quickSelectStudentsForLog.map(stu => (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                    <span className="text-[11px] font-bold text-slate-500 mr-1 whitespace-nowrap">학년:</span>
+                    {grades.map(g => (
                       <button
-                        key={stu.key}
+                        key={g}
                         type="button"
-                        onClick={() => {
-                          setLogStudentName(stu.studentName);
-                          if (stu.grade && stu.grade !== '미지정') setLogGrade(stu.grade);
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 ${
-                          logStudentName === stu.studentName
-                            ? 'bg-emerald-600 text-white shadow-2xs'
-                            : 'bg-white text-slate-700 border border-slate-200 hover:border-emerald-400'
+                        onClick={() => setLogGrade(g)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                          logGrade === g ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 border border-slate-200'
                         }`}
                       >
-                        <span>{stu.studentName}</span>
-                        <span className={`text-[10px] ${logStudentName === stu.studentName ? 'text-emerald-100' : 'text-slate-400'}`}>
-                          {stu.grade}
-                        </span>
+                        {g}
                       </button>
                     ))}
                   </div>
-                ) : (
-                  <div className="text-xs text-slate-500 bg-white p-3 rounded-lg border border-dashed border-slate-300 flex flex-wrap items-center justify-between gap-2">
-                    <span>
-                      {showAllStudentsInLog
-                        ? '해당 학년에 등록된 학생이 없습니다.'
-                        : `${logTeacher} 담당으로 배정된 학생이 아직 없습니다.`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('assign')}
-                      className="text-indigo-600 font-bold underline"
-                    >
-                      학생 등록·배정하러 가기 →
-                    </button>
+
+                  {quickSelectStudentsForLog.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1">
+                      {quickSelectStudentsForLog.map(stu => (
+                        <button
+                          key={stu.key}
+                          type="button"
+                          onClick={() => {
+                            setLogStudentName(stu.studentName);
+                            if (stu.grade && stu.grade !== '미지정') setLogGrade(stu.grade);
+                            if (stu.classTime && !logClassTime) setLogClassTime(stu.classTime);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 ${
+                            logStudentName === stu.studentName
+                              ? 'bg-emerald-600 text-white shadow-2xs'
+                              : 'bg-white text-slate-700 border border-slate-200 hover:border-emerald-400'
+                          }`}
+                        >
+                          <span>{stu.studentName}</span>
+                          <span className={`text-[10px] ${logStudentName === stu.studentName ? 'text-emerald-100' : 'text-slate-400'}`}>
+                            {stu.grade}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="위에서 학생 이름을 클릭하거나 직접 입력해 주세요"
+                      value={logStudentName}
+                      onChange={(e) => setLogStudentName(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-900"
+                    />
                   </div>
-                )}
-
-                <div>
-                  <input
-                    type="text"
-                    required
-                    placeholder="위에서 학생 이름을 클릭하거나 직접 입력해 주세요"
-                    value={logStudentName}
-                    onChange={(e) => setLogStudentName(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-900"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    1. 진도 상황 <span className="font-normal text-slate-400">(당일 수업한 내용)</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="예: 수력충전 4단원 완료, 리더기본 4단원 진행"
-                    value={logProgress}
-                    onChange={(e) => setLogProgress(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-emerald-600"
-                  />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    2. 수업 태도 및 특이사항 <span className="font-normal text-slate-400">(점수, 집중도, 결석, 숙제미제출 등)</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="예: 연습 3회 83점, 오답 꼼꼼히 수정함"
-                    value={logAttitude}
-                    onChange={(e) => setLogAttitude(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-emerald-600"
-                  />
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      1. 진도 상황 <span className="font-normal text-slate-400">(당일 수업한 내용)</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="예: 수력충전 4단원 완료, 리더기본 4단원 진행"
+                      value={logProgress}
+                      onChange={(e) => setLogProgress(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-emerald-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      2. 수업 태도 및 특이사항 <span className="font-normal text-slate-400">(점수, 집중도, 결석, 숙제미제출 등)</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="예: 연습 3회 83점, 오답 꼼꼼히 수정함"
+                      value={logAttitude}
+                      onChange={(e) => setLogAttitude(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-emerald-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      3. 숙제 <span className="font-normal text-slate-400">(다음 시간 과제)</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="예: 5단원 프린트 3장, 리더기본 4단원 마무리"
+                      value={logHomework}
+                      onChange={(e) => setLogHomework(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-emerald-600"
+                    />
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    3. 숙제 <span className="font-normal text-slate-400">(다음 시간 과제)</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="예: 5단원 프린트 3장, 리더기본 4단원 마무리"
-                    value={logHomework}
-                    onChange={(e) => setLogHomework(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-emerald-600"
-                  />
-                </div>
-              </div>
+                <button
+                  type="submit"
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow-xs"
+                >
+                  {editingLogId ? '수정 내용 저장하기' : '수업 일지 저장하기'}
+                </button>
+              </form>
+            )}
 
-              <button
-                type="submit"
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow-xs"
-              >
-                {editingLogId ? '수정 내용 저장하기' : '수업 일지 저장하기'}
-              </button>
-            </form>
-
+            {/* 작성된 일일 일지 내역 조회 (공통) */}
             <div className="space-y-3">
               <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -2071,6 +2571,11 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                               담당: {stu.assignedTeacher}
                             </span>
                           )}
+                          {stu.classTime && (
+                            <span className="text-xs font-medium px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
+                              {stu.classTime}
+                            </span>
+                          )}
                           <span className={`text-xs font-bold px-2 py-0.5 rounded ${
                             stu.logs.length > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-400'
                           }`}>
@@ -2134,7 +2639,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 6. 신규 학생 등록 · 담당 배정 · 퇴원생 삭제 탭 ================= */}
+        {/* ================= 6. 신규 학생 등록 · 담당·반 배정 · 퇴원생 삭제 탭 ================= */}
         {activeTab === 'assign' && (
           <div className="space-y-5">
             {/* 신규 학생 등록 카드 */}
@@ -2143,7 +2648,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 <UserPlus className="w-4 h-4 text-indigo-600" />
                 신규 학생 등록
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
                 <input
                   type="text"
                   required
@@ -2166,11 +2671,18 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                   onChange={(e) => setRegStudentTeacher(e.target.value)}
                   className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
                 >
-                  <option value="">담당 선생님 선택 (미배정)</option>
+                  <option value="">담당 선생님 선택</option>
                   {STAFF_LIST.map(st => (
                     <option key={st} value={st}>{st}</option>
                   ))}
                 </select>
+                <input
+                  type="text"
+                  placeholder="반 (예: 월수금3)"
+                  value={regStudentClass}
+                  onChange={(e) => setRegStudentClass(e.target.value)}
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                />
                 <button
                   type="submit"
                   className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg text-sm flex items-center justify-center gap-1"
@@ -2186,10 +2698,10 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               <div>
                 <h2 className="font-bold text-slate-900 text-base flex items-center gap-1.5">
                   <UserCheck className="w-5 h-5 text-indigo-600" />
-                  선생님별 담당 배정 · 퇴원생 삭제 ({allRosterStudents.length}명)
+                  담당 선생님 · 반 배정 · 퇴원생 삭제 ({allRosterStudents.length}명)
                 </h2>
                 <p className="text-xs text-slate-500">
-                  학생별 담당 선생님을 지정하거나, 퇴원한 학생은 오른쪽 [퇴원(삭제)] 버튼으로 명단에서 제외하세요.
+                  학생별 담당 선생님과 반(월수금3 등)을 지정하거나, 퇴원한 학생은 [퇴원(삭제)] 버튼으로 제외하세요.
                 </p>
               </div>
 
@@ -2245,14 +2757,14 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </div>
             </div>
 
-            {/* 학생별 담당 선생님 선택 및 퇴원(삭제) 버튼 목록 */}
+            {/* 학생별 담당 선생님 · 반 입력 및 퇴원(삭제) 버튼 목록 */}
             <div className="space-y-2">
               {filteredAssignStudents.map(stu => (
                 <div
                   key={`assign_row_${stu.key}`}
-                  className="bg-white p-3.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  className="bg-white p-3.5 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-slate-900 text-base">{stu.studentName}</span>
                     <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
                       {stu.grade}
@@ -2264,6 +2776,18 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                     ) : (
                       <span className="text-xs text-slate-400">미배정</span>
                     )}
+                    <input
+                      type="text"
+                      key={`cls_${stu.key}_${stu.classTime}`}
+                      defaultValue={stu.classTime || ''}
+                      placeholder="반 입력 (예: 월수금3)"
+                      onBlur={(e) => {
+                        if (e.target.value.trim() !== (stu.classTime || '')) {
+                          handleUpdateStudentClass(stu.studentName, stu.grade, e.target.value);
+                        }
+                      }}
+                      className="w-28 px-2 py-1 text-xs font-semibold bg-emerald-50/50 border border-emerald-200 rounded-lg text-emerald-900 placeholder:text-slate-400"
+                    />
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -2299,18 +2823,18 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               ))}
             </div>
 
-            {/* 엑셀로 담당 선생님 한 번에 일괄 배정하기 */}
+            {/* 엑셀로 담당 선생님·반 한 번에 일괄 배정하기 */}
             <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
                 <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                엑셀 붙여넣기로 신규 등록 및 담당 선생님 일괄 배정하기
+                엑셀 붙여넣기로 신규 등록 및 담당·반 일괄 배정하기
               </h3>
               <p className="text-xs text-slate-500 leading-relaxed">
-                엑셀에서 <strong>[학생명 / 학년 / 담당선생님]</strong> 열을 복사(Ctrl+C)해서 붙여넣으세요. 기존에 없는 신규 학생도 자동으로 함께 등록됩니다.
+                엑셀에서 <strong>[학생명 / 학년 / 담당선생님 / 반]</strong> 열을 복사(Ctrl+C)해서 붙여넣으세요. (예: <code>손아윤 / 중1 / 박수민T / 월수금3</code>)
               </p>
               <textarea
                 rows={4}
-                placeholder={`손아윤\t중1\t박수민T\n박서안\t초2\t최유민T`}
+                placeholder={`손아윤\t중1\t박수민T\t월수금3\n박서안\t초2\t최유민T\t화목3`}
                 value={assignPasteText}
                 onChange={(e) => setAssignPasteText(e.target.value)}
                 className="w-full p-3 border border-slate-300 rounded-lg text-xs font-mono bg-slate-50"
