@@ -6,7 +6,7 @@ import {
 } from 'firebase/firestore';
 import { 
   BookOpen, CheckCircle2, Clock, Copy, Plus, Search, 
-  Users, FileSpreadsheet, Trash2, X, Check, RefreshCw 
+  Users, FileSpreadsheet, Trash2, X, Check, RefreshCw, CheckSquare 
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -259,34 +259,59 @@ export default function App() {
       const cols = line.split('\t').map(c => c.trim());
       if (cols.length < 2) return;
       const studentName = cols[0];
-      if (studentName === '학생명' || studentName === '이름') return;
+      if (!studentName || studentName === '학생명' || studentName === '이름') return;
 
       const isGradeCol = /^(초|중|고)\d/.test(cols[1]);
       const grade = isGradeCol ? cols[1] : '미지정';
-      const bookCols = isGradeCol ? cols.slice(2) : cols.slice(1);
+      const restCols = isGradeCol ? cols.slice(2) : cols.slice(1);
 
-      bookCols.filter(b => b && b.length > 0).forEach((bookTitle, bIdx) => {
+      let i = 0;
+      let bIdx = 0;
+      while (i < restCols.length) {
+        const currentCell = restCols[i];
+        if (!currentCell) {
+          i++;
+          continue;
+        }
+
+        const bookTitle = currentCell.replace(/,$/, '');
+        let parsedPrice = 15000;
+
+        if (i + 1 < restCols.length) {
+          const nextCell = restCols[i + 1];
+          const digitsOnly = nextCell.replace(/[,원\s]/g, '');
+          if (digitsOnly.length > 0 && /^\d+$/.test(digitsOnly)) {
+            parsedPrice = parseInt(digitsOnly, 10);
+            i += 2;
+          } else {
+            i += 1;
+          }
+        } else {
+          i += 1;
+        }
+
         const docId = `paste_${Date.now()}_${idx}_${bIdx}`;
         batch.set(doc(db, COLLECTION_NAME, docId), {
           studentName,
           grade,
-          bookTitle: bookTitle.replace(/,$/, ''),
-          price: 15000,
+          bookTitle,
+          price: parsedPrice,
           paymentStatus: 'pending',
           studyStatus: 'using',
           createdAt: Date.now() + count
         });
         count++;
-      });
+        bIdx++;
+      }
     });
 
     if (count > 0) {
       await batch.commit();
       setPasteText('');
-      showToast(`총 ${count}건의 교재 내역이 일괄 등록되었습니다.`);
+      showToast(`총 ${count}건의 교재 내역이 가격과 함께 일괄 등록되었습니다.`);
       setActiveTab('dashboard');
     } else {
-      alert('인식된 교재 데이터가 없습니다. 엑셀에서 [학생명 / 학년 / 교재명] 열을 복사해 붙여넣어 주세요.');
+      alert('인식된 교재 데이터가 없습니다. 엑셀에서 [학생명 / 학년 / 교재명 / 가격] 열을 복사해 붙여넣어 주세요.');
     }
   };
 
@@ -309,6 +334,30 @@ export default function App() {
       return true;
     });
   }, [textbookRecords, gradeFilter, statusFilter, searchQuery]);
+
+  // 학년별 고정 일괄 선택/해제 핸들러
+  const handleToggleGradeSelect = (targetGrade) => {
+    const targetIds = textbookRecords
+      .filter(r => targetGrade === '전체' || r.grade === targetGrade)
+      .map(r => r.id);
+
+    if (targetIds.length === 0) {
+      showToast(`${targetGrade} 학년에 등록된 교재가 없습니다.`);
+      return;
+    }
+
+    const isAllSelected = targetIds.every(id => selectedIds.includes(id));
+
+    if (isAllSelected) {
+      setSelectedIds(selectedIds.filter(id => !targetIds.includes(id)));
+      showToast(`${targetGrade} 학년 선택이 해제되었습니다.`);
+    } else {
+      const merged = Array.from(new Set([...selectedIds, ...targetIds]));
+      setSelectedIds(merged);
+      setGradeFilter(targetGrade);
+      showToast(`${targetGrade} 학년 ${targetIds.length}건이 모두 선택되었습니다.`);
+    }
+  };
 
   const uniqueStudents = useMemo(() => {
     const map = new Map();
@@ -446,7 +495,9 @@ export default function App() {
                 />
               </div>
 
+              {/* 학년 보기 필터 */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                <span className="text-[11px] font-bold text-slate-400 mr-1 whitespace-nowrap">보기:</span>
                 {grades.map((g) => (
                   <button
                     key={g}
@@ -461,11 +512,45 @@ export default function App() {
                   </button>
                 ))}
               </div>
+
+              {/* 학년별 고정 일괄 체크 버튼 */}
+              <div className="pt-2.5 border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto pb-1">
+                <span className="text-[11px] font-bold text-indigo-600 mr-1 whitespace-nowrap flex items-center gap-1">
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  일괄체크:
+                </span>
+                {grades.map((g) => {
+                  const gradeItems = textbookRecords.filter(r => g === '전체' || r.grade === g);
+                  const count = gradeItems.length;
+                  const isChecked = count > 0 && gradeItems.every(r => selectedIds.includes(r.id));
+                  return (
+                    <button
+                      key={`bulk_${g}`}
+                      onClick={() => handleToggleGradeSelect(g)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap border transition-colors ${
+                        isChecked
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                      }`}
+                    >
+                      {isChecked ? `✓ ${g}(${count})` : `${g}(${count})`}
+                    </button>
+                  );
+                })}
+                {selectedIds.length > 0 && (
+                  <button
+                    onClick={() => setSelectedIds([])}
+                    className="ml-auto px-2 py-1 text-xs font-semibold text-slate-500 hover:text-slate-800 underline whitespace-nowrap"
+                  >
+                    전체해제
+                  </button>
+                )}
+              </div>
             </div>
 
             {selectedIds.length > 0 && (
               <div className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl mb-4 flex items-center justify-between shadow-sm">
-                <span className="text-sm font-medium">{selectedIds.length}명 선택됨</span>
+                <span className="text-sm font-medium">{selectedIds.length}건 선택됨</span>
                 <button
                   onClick={handleBulkPaid}
                   className="bg-amber-300 text-slate-900 px-3 py-1 rounded-lg text-xs font-bold hover:bg-amber-200"
@@ -527,6 +612,7 @@ export default function App() {
                         <div className="relative w-24">
                           <input
                             type="text"
+                            key={`${item.id}_${item.price}`}
                             defaultValue={item.price ? item.price.toLocaleString() : '15,000'}
                             onBlur={(e) => handlePriceChange(item.id, e.target.value)}
                             className="w-full text-right pr-5 pl-2 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg"
@@ -720,11 +806,11 @@ export default function App() {
                 엑셀 데이터 복사 · 붙여넣기
               </h2>
               <p className="text-xs text-slate-500 leading-relaxed">
-                엑셀에서 <strong>[학생명 / 학년 / 교재1 / 교재2]</strong> 영역을 드래그해 복사(Ctrl+C)한 뒤 아래 칸에 붙여넣기(Ctrl+V) 하세요.
+                엑셀에서 <strong>[학생명 / 학년 / 교재명 / 가격]</strong> 영역을 드래그해 복사(Ctrl+C)한 뒤 아래 칸에 붙여넣기(Ctrl+V) 하세요. (가격을 비워두면 기본 15,000원으로 등록됩니다.)
               </p>
               <textarea
                 rows={6}
-                placeholder={`손아윤\t중1\t리피트개념1-1\t풍산자유형라이트1-1\n박서후\t초4\t수력4-1\t리더기본4-1`}
+                placeholder={`손아윤\t중1\t리피트개념1-1\t16000\n박서후\t초4\t수력4-1\t14500`}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
                 className="w-full p-3 border border-slate-300 rounded-lg text-xs font-mono bg-slate-50"
@@ -734,7 +820,7 @@ export default function App() {
                 onClick={handlePasteImport}
                 className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg text-sm"
               >
-                붙여넣은 명단 일괄 등록하기
+                붙여넣은 명단(가격 포함) 일괄 등록하기
               </button>
             </div>
           </div>
