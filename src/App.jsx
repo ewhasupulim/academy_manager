@@ -7,7 +7,8 @@ import {
 import { 
   BookOpen, CheckCircle2, Clock, Copy, Plus, Search, 
   Users, FileSpreadsheet, Trash2, X, Check, RefreshCw, CheckSquare,
-  ChevronDown, ChevronUp
+  ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
+  KeyRound, Edit3, Calendar
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -23,6 +24,11 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const COLLECTION_NAME = 'academy_textbooks_v1';
+const LOGS_COLLECTION = 'academy_daily_logs_v1';
+const REPORTS_COLLECTION = 'academy_monthly_reports_v1';
+const SETTINGS_DOC = doc(db, 'academy_settings', 'auth_v1');
+
+const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
 
 const INITIAL_RAW_DATA = `김윤지\t중1\t\t
 손아윤\t중1\t리피트개념1-1\t풍산자유형라이트1-1
@@ -104,10 +110,37 @@ const INITIAL_RAW_DATA = `김윤지\t중1\t\t
 이하준\t초6\t\t
 이현준\t초6\t\t`;
 
+const getTodayStr = () => {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const getCurrentMonthStr = () => getTodayStr().slice(0, 7);
+
 export default function App() {
+  // 인증 및 권한 상태
+  const [currentUser, setCurrentUser] = useState(() => sessionStorage.getItem('academy_user') || '');
+  const [selectedLoginUser, setSelectedLoginUser] = useState('원장');
+  const [pinInput, setPinInput] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [pins, setPins] = useState({ directorPin: '0000', teacherPin: '1111' });
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [newDirectorPin, setNewDirectorPin] = useState('');
+  const [newTeacherPin, setNewTeacherPin] = useState('');
+
+  const isDirector = currentUser === '원장';
+
+  // 데이터 상태
   const [records, setRecords] = useState([]);
+  const [dailyLogs, setDailyLogs] = useState([]);
+  const [monthlyDrafts, setMonthlyDrafts] = useState({});
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('dashboard');
+
+  // 탭 및 공통 UI 상태
+  const [activeTab, setActiveTab] = useState('logs');
   const [gradeFilter, setGradeFilter] = useState('전체');
   const [statusFilter, setStatusFilter] = useState('전체');
   const [searchQuery, setSearchQuery] = useState('');
@@ -116,39 +149,140 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState('');
   const [showPaidSection, setShowPaidSection] = useState(true);
 
+  // 교재 등록 상태
   const [newStudentName, setNewStudentName] = useState('');
   const [newGrade, setNewGrade] = useState('초5');
   const [newBookTitle, setNewBookTitle] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [pasteText, setPasteText] = useState('');
 
+  // 일일 수업일지 입력 상태
+  const [logDate, setLogDate] = useState(getTodayStr());
+  const [logTeacher, setLogTeacher] = useState('원장');
+  const [logClassTime, setLogClassTime] = useState('');
+  const [logGrade, setLogGrade] = useState('초5');
+  const [logStudentName, setLogStudentName] = useState('');
+  const [logProgress, setLogProgress] = useState('');
+  const [logAttitude, setLogAttitude] = useState('');
+  const [logHomework, setLogHomework] = useState('');
+  const [editingLogId, setEditingLogId] = useState(null);
+
+  // 일일 일지 조회 필터
+  const [filterLogDate, setFilterLogDate] = useState('');
+  const [filterLogTeacher, setFilterLogTeacher] = useState('전체');
+
+  // 월말 보고서 상태
+  const [reportMonth, setReportMonth] = useState(getCurrentMonthStr());
+  const [reportTeacherFilter, setReportTeacherFilter] = useState('전체');
+  const [editedMessages, setEditedMessages] = useState({});
+
   const showToast = (msg) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(''), 3000);
   };
 
+  // 비밀번호 설정 구독
   useEffect(() => {
-    const colRef = collection(db, COLLECTION_NAME);
-    const unsubscribe = onSnapshot(colRef, (snapshot) => {
+    const unsub = onSnapshot(SETTINGS_DOC, (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        setPins({
+          directorPin: data.directorPin || '0000',
+          teacherPin: data.teacherPin || '1111'
+        });
+      }
+    }, () => {});
+    return () => unsub();
+  }, []);
+
+  // 로그인한 사용자에 따라 기본 탭 및 선생님 이름 동기화
+  useEffect(() => {
+    if (currentUser) {
+      setLogTeacher(currentUser);
+      if (currentUser === '원장') {
+        setActiveTab('dashboard');
+      } else {
+        setActiveTab('logs');
+      }
+    }
+  }, [currentUser]);
+
+  // Firestore 데이터 구독 (교재 + 일일일지 + 월말초안)
+  useEffect(() => {
+    const unsubBooks = onSnapshot(collection(db, COLLECTION_NAME), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => {
         list.push({ id: docSnap.id, ...docSnap.data() });
       });
       list.sort((a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName));
       setRecords(list);
-      
       const validSet = new Set(list.map(item => item.id));
       setSelectedIds(prev => prev.filter(id => validSet.has(id)));
-      
       setLoading(false);
     }, (error) => {
       console.error("Firebase 연결 오류:", error);
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    const unsubLogs = onSnapshot(collection(db, LOGS_COLLECTION), (snapshot) => {
+      const list = [];
+      snapshot.forEach((docSnap) => {
+        list.push({ id: docSnap.id, ...docSnap.data() });
+      });
+      list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+      setDailyLogs(list);
+    }, () => {});
+
+    const unsubReports = onSnapshot(collection(db, REPORTS_COLLECTION), (snapshot) => {
+      const map = {};
+      snapshot.forEach((docSnap) => {
+        map[docSnap.id] = docSnap.data();
+      });
+      setMonthlyDrafts(map);
+    }, () => {});
+
+    return () => {
+      unsubBooks();
+      unsubLogs();
+      unsubReports();
+    };
   }, []);
 
+  // 로그인 처리
+  const handleLogin = (e) => {
+    e.preventDefault();
+    const expectedPin = selectedLoginUser === '원장' ? pins.directorPin : pins.teacherPin;
+    if (pinInput.trim() === expectedPin) {
+      sessionStorage.setItem('academy_user', selectedLoginUser);
+      setCurrentUser(selectedLoginUser);
+      setPinInput('');
+      setLoginError('');
+    } else {
+      setLoginError('비밀번호가 일치하지 않습니다.');
+    }
+  };
+
+  const handleLogout = () => {
+    sessionStorage.removeItem('academy_user');
+    setCurrentUser('');
+    setPinInput('');
+  };
+
+  const handleSavePins = async (e) => {
+    e.preventDefault();
+    const updatedDirector = newDirectorPin.trim() || pins.directorPin;
+    const updatedTeacher = newTeacherPin.trim() || pins.teacherPin;
+    await setDoc(SETTINGS_DOC, {
+      directorPin: updatedDirector,
+      teacherPin: updatedTeacher
+    }, { merge: true });
+    setShowPinModal(false);
+    setNewDirectorPin('');
+    setNewTeacherPin('');
+    showToast('비밀번호가 변경되었습니다.');
+  };
+
+  // --- 교재 관리 로직 (원장 전용) ---
   const handleSeedInitialData = async () => {
     if (!window.confirm('초기 79명 학생 및 교재 명단을 불러오시겠습니까?')) return;
     try {
@@ -193,24 +327,20 @@ export default function App() {
       await batch.commit();
       showToast('79명 명단 불러오기 완료!');
     } catch (err) {
-      alert('데이터 저장 중 오류가 발생했습니다. Firebase 규칙을 확인해주세요.\n' + err.message);
+      alert('데이터 저장 중 오류가 발생했습니다.\n' + err.message);
     }
   };
 
   const togglePaymentStatus = async (item) => {
     if (item.paymentStatus === 'none') return;
     const nextStatus = item.paymentStatus === 'pending' ? 'paid' : 'pending';
-    await updateDoc(doc(db, COLLECTION_NAME, item.id), {
-      paymentStatus: nextStatus
-    });
+    await updateDoc(doc(db, COLLECTION_NAME, item.id), { paymentStatus: nextStatus });
     showToast(nextStatus === 'paid' ? '노란색(입금완료) 구역으로 이동했습니다.' : '주황색(입금대기) 구역으로 이동했습니다.');
   };
 
   const toggleStudyStatus = async (item) => {
     const nextStudy = item.studyStatus === 'using' ? 'completed' : 'using';
-    await updateDoc(doc(db, COLLECTION_NAME, item.id), {
-      studyStatus: nextStudy
-    });
+    await updateDoc(doc(db, COLLECTION_NAME, item.id), { studyStatus: nextStudy });
     showToast(nextStudy === 'completed' ? '사용 완료 교재로 이동했습니다.' : '사용 중인 교재로 변경했습니다.');
   };
 
@@ -256,7 +386,7 @@ export default function App() {
 
   const copyBillingMessage = (item) => {
     const priceText = item.price ? `${item.price.toLocaleString()}원` : '교재비';
-    const msg = `[학원 안내] 안녕하세요, ${item.studentName} 학생 학부모님.\n새 교재 <${item.bookTitle}>가 배정되어 안내드립니다.\n■ 교재비: ${priceText}\n확인 후 입금 부탁드립니다. 감사합니다.`;
+    const msg = `[이화수풀림수학학원] 안녕하세요, ${item.studentName} 학생 학부모님.\n새 교재 <${item.bookTitle}>가 배정되어 안내드립니다.\n■ 교재비: ${priceText}\n확인 후 입금 부탁드립니다. 감사합니다.`;
     navigator.clipboard.writeText(msg);
     showToast(`${item.studentName} 학부모님 청구 문자가 복사되었습니다.`);
   };
@@ -396,6 +526,70 @@ export default function App() {
     showToast('삭제되었습니다.');
   };
 
+  // --- 일일 수업일지 저장/수정/삭제 ---
+  const handleSaveDailyLog = async (e) => {
+    e.preventDefault();
+    if (!logStudentName.trim()) {
+      alert('학생 이름을 입력하거나 명단에서 선택해 주세요.');
+      return;
+    }
+    if (!logProgress.trim() && !logAttitude.trim() && !logHomework.trim()) {
+      alert('진도 상황, 수업 태도 및 특이사항, 숙제 중 최소 한 칸은 입력해 주세요.');
+      return;
+    }
+
+    const payload = {
+      date: logDate,
+      teacher: logTeacher,
+      classTime: logClassTime.trim(),
+      grade: logGrade,
+      studentName: logStudentName.trim(),
+      progress: logProgress.trim(),
+      attitude: logAttitude.trim(),
+      homework: logHomework.trim(),
+      updatedAt: Date.now()
+    };
+
+    if (editingLogId) {
+      await updateDoc(doc(db, LOGS_COLLECTION, editingLogId), payload);
+      setEditingLogId(null);
+      showToast(`${logStudentName.trim()} 학생 일지가 수정되었습니다.`);
+    } else {
+      const newId = `log_${Date.now()}`;
+      await setDoc(doc(db, LOGS_COLLECTION, newId), {
+        ...payload,
+        createdAt: Date.now()
+      });
+      showToast(`${logStudentName.trim()} 학생 일일 일지가 저장되었습니다.`);
+    }
+
+    setLogStudentName('');
+    setLogProgress('');
+    setLogAttitude('');
+    setLogHomework('');
+  };
+
+  const handleEditDailyLog = (log) => {
+    setEditingLogId(log.id);
+    setLogDate(log.date || getTodayStr());
+    setLogTeacher(log.teacher || currentUser);
+    setLogClassTime(log.classTime || '');
+    setLogGrade(log.grade || '초5');
+    setLogStudentName(log.studentName || '');
+    setLogProgress(log.progress || '');
+    setLogAttitude(log.attitude || '');
+    setLogHomework(log.homework || '');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeleteDailyLog = async (id) => {
+    if (!window.confirm('이 수업 일지를 삭제하시겠습니까?')) return;
+    await deleteDoc(doc(db, LOGS_COLLECTION, id));
+    if (editingLogId === id) setEditingLogId(null);
+    showToast('수업 일지가 삭제되었습니다.');
+  };
+
+  // --- 데이터 계산 및 필터링 ---
   const textbookRecords = useMemo(() => {
     return records.filter(r => r.bookTitle && r.paymentStatus !== 'none');
   }, [records]);
@@ -410,16 +604,9 @@ export default function App() {
     });
   }, [textbookRecords, gradeFilter, statusFilter, searchQuery]);
 
-  // 위쪽(입금대기)과 아래쪽(입금완료)으로 목록 자동 분리
-  const pendingList = useMemo(() => {
-    return filteredRecords.filter(r => r.paymentStatus === 'pending');
-  }, [filteredRecords]);
+  const pendingList = useMemo(() => filteredRecords.filter(r => r.paymentStatus === 'pending'), [filteredRecords]);
+  const paidList = useMemo(() => filteredRecords.filter(r => r.paymentStatus === 'paid'), [filteredRecords]);
 
-  const paidList = useMemo(() => {
-    return filteredRecords.filter(r => r.paymentStatus === 'paid');
-  }, [filteredRecords]);
-
-  // 일괄체크는 미납자(입금대기) 기준으로 먼저 선택되도록 개선
   const handleToggleGradeSelect = (targetGrade) => {
     const pendingTargetIds = textbookRecords
       .filter(r => r.paymentStatus === 'pending' && (targetGrade === '전체' || r.grade === targetGrade))
@@ -447,7 +634,8 @@ export default function App() {
     }
   };
 
-  const uniqueStudents = useMemo(() => {
+  // 전체 학생 명단 (교재 DB + 일지 DB 통합)
+  const allRosterStudents = useMemo(() => {
     const map = new Map();
     records.forEach(r => {
       const key = `${r.studentName}_${r.grade}`;
@@ -458,15 +646,211 @@ export default function App() {
         map.get(key).items.push(r);
       }
     });
-    return Array.from(map.values()).filter(s => 
+    dailyLogs.forEach(l => {
+      const key = `${l.studentName}_${l.grade}`;
+      if (!map.has(key) && l.studentName) {
+        map.set(key, { studentName: l.studentName, grade: l.grade || '미지정', items: [] });
+      }
+    });
+    return Array.from(map.values()).sort(
+      (a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName)
+    );
+  }, [records, dailyLogs]);
+
+  const uniqueStudents = useMemo(() => {
+    return allRosterStudents.filter(s => 
       (gradeFilter === '전체' || s.grade === gradeFilter) &&
       (!searchQuery || s.studentName.includes(searchQuery))
     );
-  }, [records, gradeFilter, searchQuery]);
+  }, [allRosterStudents, gradeFilter, searchQuery]);
+
+  // 학년별 학생 빠른 선택용
+  const studentsInSelectedLogGrade = useMemo(() => {
+    return allRosterStudents.filter(s => s.grade === logGrade);
+  }, [allRosterStudents, logGrade]);
+
+  // 최근 입력한 반 목록 (빠른 버튼용)
+  const recentClasses = useMemo(() => {
+    const set = new Set();
+    dailyLogs.forEach(l => {
+      if (l.classTime) set.add(l.classTime);
+    });
+    return Array.from(set).slice(0, 8);
+  }, [dailyLogs]);
+
+  // 필터링된 일일 일지 목록
+  const filteredDailyLogs = useMemo(() => {
+    return dailyLogs.filter(l => {
+      if (filterLogDate && l.date !== filterLogDate) return false;
+      if (filterLogTeacher !== '전체' && l.teacher !== filterLogTeacher) return false;
+      if (gradeFilter !== '전체' && l.grade !== gradeFilter) return false;
+      if (searchQuery && !(l.studentName || '').includes(searchQuery) && !(l.progress || '').includes(searchQuery)) return false;
+      return true;
+    });
+  }, [dailyLogs, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
+
+  // 월말 보고서 학생별 자동 취합 데이터
+  const monthlyReportList = useMemo(() => {
+    const monthLogs = dailyLogs.filter(l => (l.date || '').startsWith(reportMonth));
+    const logsByStudent = new Map();
+
+    monthLogs.forEach(l => {
+      const key = `${l.studentName}_${l.grade}`;
+      if (!logsByStudent.has(key)) logsByStudent.set(key, []);
+      logsByStudent.get(key).push(l);
+    });
+
+    // 날짜 오름차순 정렬
+    logsByStudent.forEach(arr => arr.sort((a, b) => (a.date || '').localeCompare(b.date || '')));
+
+    return allRosterStudents
+      .filter(stu => {
+        if (gradeFilter !== '전체' && stu.grade !== gradeFilter) return false;
+        if (searchQuery && !stu.studentName.includes(searchQuery)) return false;
+        const stuLogs = logsByStudent.get(`${stu.studentName}_${stu.grade}`) || [];
+        if (reportTeacherFilter !== '전체') {
+          return stuLogs.some(l => l.teacher === reportTeacherFilter);
+        }
+        return true;
+      })
+      .map(stu => {
+        const key = `${stu.studentName}_${stu.grade}`;
+        const stuLogs = logsByStudent.get(key) || [];
+        const usingBooks = stu.items.filter(i => i.studyStatus === 'using').map(i => i.bookTitle);
+        const completedBooks = stu.items.filter(i => i.studyStatus === 'completed').map(i => i.bookTitle);
+        const teachers = Array.from(new Set(stuLogs.map(l => l.teacher).filter(Boolean)));
+        const monthNum = parseInt(reportMonth.split('-')[1], 10);
+
+        const draftId = `${reportMonth}_${stu.studentName}_${stu.grade}`;
+        const savedDraft = monthlyDrafts[draftId];
+
+        // 자동 조립 문자 템플릿
+        const progressLines = stuLogs
+          .filter(l => l.progress)
+          .map(l => `• ${l.date.slice(5).replace('-', '/')}: ${l.progress}`)
+          .join('\n');
+
+        const attitudeLines = stuLogs
+          .filter(l => l.attitude)
+          .map(l => `• ${l.date.slice(5).replace('-', '/')}: ${l.attitude}`)
+          .join('\n');
+
+        const autoMessage = `[이화수풀림수학학원 ${monthNum}월 학습 안내]
+안녕하세요, ${stu.studentName} 학생 학부모님. ${monthNum}월 한 달간 학습 현황을 안내해 드립니다.
+
+■ 사용 교재
+• 진행 중: ${usingBooks.length > 0 ? usingBooks.join(', ') : '교재 확인 중'}
+${completedBooks.length > 0 ? `• 학습 완료: ${completedBooks.join(', ')}\n` : ''}
+■ ${monthNum}월 수업 진도
+${progressLines || '• 수업 진도 기록을 입력해 주세요.'}
+
+■ 수업 태도 및 특이사항
+${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
+
+궁금하신 점은 언제든 편하게 연락 주세요. 감사합니다.`;
+
+        return {
+          ...stu,
+          draftId,
+          logs: stuLogs,
+          usingBooks,
+          completedBooks,
+          teachers,
+          defaultMessage: savedDraft?.message || autoMessage,
+          isSaved: Boolean(savedDraft?.message)
+        };
+      })
+      .sort((a, b) => (b.logs.length > 0 ? 1 : 0) - (a.logs.length > 0 ? 1 : 0) || a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName));
+  }, [allRosterStudents, dailyLogs, reportMonth, gradeFilter, searchQuery, reportTeacherFilter, monthlyDrafts]);
+
+  const handleSaveMonthlyDraft = async (item, text) => {
+    await setDoc(doc(db, REPORTS_COLLECTION, item.draftId), {
+      month: reportMonth,
+      studentName: item.studentName,
+      grade: item.grade,
+      message: text,
+      updatedBy: currentUser,
+      updatedAt: Date.now()
+    });
+    showToast(`${item.studentName} 학생 ${reportMonth.split('-')[1]}월 보고서가 저장되었습니다.`);
+  };
 
   const pendingCount = textbookRecords.filter(r => r.paymentStatus === 'pending').length;
   const paidCount = textbookRecords.filter(r => r.paymentStatus === 'paid').length;
   const grades = ['전체', '초2', '초3', '초4', '초5', '초6', '중1', '중2'];
+
+  // --- 로그인 화면 (미인증 시) ---
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-lg border border-slate-200">
+          <div className="flex flex-col items-center text-center mb-6">
+            <div className="bg-indigo-600 text-white p-3 rounded-2xl mb-3 shadow-sm">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h1 className="text-xl font-extrabold text-slate-900">이화수풀림수학학원</h1>
+            <p className="text-xs text-slate-500 mt-1">선생님을 선택하고 비밀번호를 입력해 주세요</p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-2">사용자 선택</label>
+              <div className="grid grid-cols-3 gap-2">
+                {STAFF_LIST.map((staff) => (
+                  <button
+                    key={staff}
+                    type="button"
+                    onClick={() => {
+                      setSelectedLoginUser(staff);
+                      setLoginError('');
+                    }}
+                    className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition-all ${
+                      selectedLoginUser === staff
+                        ? staff === '원장'
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                          : 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {staff}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                {selectedLoginUser === '원장' ? '원장 전용 비밀번호' : '선생님 비밀번호'}
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                placeholder="비밀번호 입력"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                className="w-full px-4 py-3 border border-slate-300 rounded-xl text-center text-lg tracking-widest font-bold focus:outline-none focus:border-indigo-600"
+                autoFocus
+              />
+              {loginError && (
+                <p className="text-xs text-red-600 font-semibold mt-1.5 text-center">{loginError}</p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-sm shadow-sm"
+            >
+              {selectedLoginUser}으로 접속하기
+            </button>
+          </form>
+
+          <p className="text-[11px] text-slate-400 text-center mt-5">
+            교재 수납 관리는 원장 계정 접속 시에만 표시됩니다.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const renderRecordCard = (item) => {
     const isPaid = item.paymentStatus === 'paid';
@@ -589,55 +973,106 @@ export default function App() {
               <BookOpen className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-bold text-lg text-slate-900 leading-tight">학원 교재비 · 이력 관리</h1>
-              <p className="text-xs text-slate-500">PC · 모바일 실시간 동기화</p>
+              <h1 className="font-bold text-lg text-slate-900 leading-tight">
+                {isDirector ? '이화수풀림수학학원 통합 관리' : '이화수풀림수학학원 수업일지'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                접속자: <strong className="text-indigo-600">{currentUser}</strong> · 실시간 동기화
+              </p>
             </div>
           </div>
 
-          {records.length === 0 && (
+          <div className="flex items-center gap-1.5">
+            {isDirector && records.length === 0 && (
+              <button
+                onClick={handleSeedInitialData}
+                className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-indigo-200"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                초기 명단(79명) 불러오기
+              </button>
+            )}
+
+            {isDirector && (
+              <button
+                onClick={() => setShowPinModal(true)}
+                className="bg-slate-100 text-slate-700 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1"
+                title="비밀번호 변경"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                비밀번호
+              </button>
+            )}
+
             <button
-              onClick={handleSeedInitialData}
-              className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-indigo-200"
+              onClick={handleLogout}
+              className="bg-slate-100 text-slate-600 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1"
             >
-              <FileSpreadsheet className="w-4 h-4" />
-              초기 명단(79명) 불러오기
+              <LogOut className="w-3.5 h-3.5" />
+              나가기
             </button>
-          )}
+          </div>
         </div>
 
-        <div className="max-w-5xl mx-auto px-4 flex border-t border-slate-100">
+        {/* 상단 탭 바: 원장은 5개 모두, 선생님은 수업일지/월말보고서 2개만 표시 */}
+        <div className="max-w-5xl mx-auto px-4 flex border-t border-slate-100 overflow-x-auto">
+          {isDirector && (
+            <>
+              <button
+                onClick={() => setActiveTab('dashboard')}
+                className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  activeTab === 'dashboard' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                교재 수납 ({textbookRecords.length})
+              </button>
+              <button
+                onClick={() => setActiveTab('students')}
+                className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  activeTab === 'students' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+                학생별 교재 ({uniqueStudents.length})
+              </button>
+              <button
+                onClick={() => setActiveTab('add')}
+                className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  activeTab === 'add' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'
+                }`}
+              >
+                <Plus className="w-4 h-4" />
+                교재등록
+              </button>
+            </>
+          )}
+
           <button
-            onClick={() => setActiveTab('dashboard')}
-            className={`flex-1 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
-              activeTab === 'dashboard' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'
+            onClick={() => setActiveTab('logs')}
+            className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'logs' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500'
             }`}
           >
-            <Clock className="w-4 h-4" />
-            교재 수납 현황 ({textbookRecords.length})
+            <ClipboardList className="w-4 h-4" />
+            일일 수업일지 ({dailyLogs.length})
           </button>
+
           <button
-            onClick={() => setActiveTab('students')}
-            className={`flex-1 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
-              activeTab === 'students' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'
+            onClick={() => setActiveTab('report')}
+            className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'report' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500'
             }`}
           >
-            <Users className="w-4 h-4" />
-            학생별 교재이력 ({uniqueStudents.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('add')}
-            className={`flex-1 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
-              activeTab === 'add' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'
-            }`}
-          >
-            <Plus className="w-4 h-4" />
-            새 교재 / 엑셀등록
+            <FileText className="w-4 h-4" />
+            월말 보고서
           </button>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 pt-5">
-        {activeTab === 'dashboard' && (
+        {/* ================= 1. 교재 수납 현황 (원장 전용) ================= */}
+        {isDirector && activeTab === 'dashboard' && (
           <>
             <div className="grid grid-cols-2 gap-3 mb-5">
               <button
@@ -753,7 +1188,6 @@ export default function App() {
               </div>
             )}
 
-            {/* 1. 위쪽 구역: 주황색 · 입금 대기 목록 */}
             {statusFilter !== '완료' && (
               <div className="mb-8">
                 <div className="flex items-center justify-between mb-2.5 px-1">
@@ -775,7 +1209,6 @@ export default function App() {
               </div>
             )}
 
-            {/* 2. 아래쪽 구역: 노란색 · 입금 완료 목록 (구분선 및 접기/펼치기 지원) */}
             {statusFilter !== '대기' && (
               <div className="pt-5 border-t-2 border-dashed border-slate-200">
                 <button
@@ -810,277 +1243,3 @@ export default function App() {
                       {paidList.map(renderRecordCard)}
                     </div>
                   )
-                )}
-              </div>
-            )}
-          </>
-        )}
-
-        {activeTab === 'students' && (
-          <div className="space-y-4">
-            <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="학생 이름으로 찾기..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm"
-                />
-              </div>
-              <div className="flex items-center gap-1 overflow-x-auto">
-                {grades.map((g) => (
-                  <button
-                    key={g}
-                    onClick={() => setGradeFilter(g)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
-                      gradeFilter === g ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-              {uniqueStudents.map((stu) => {
-                const usingBooks = stu.items.filter(i => i.studyStatus === 'using');
-                const completedBooks = stu.items.filter(i => i.studyStatus === 'completed');
-                return (
-                  <div
-                    key={`${stu.studentName}_${stu.grade}`}
-                    onClick={() => setSelectedStudent({ name: stu.studentName, grade: stu.grade })}
-                    className="bg-white p-4 rounded-xl border border-slate-200 hover:border-indigo-400 cursor-pointer transition-all shadow-2xs"
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-bold text-slate-900 text-base">{stu.studentName}</span>
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
-                        {stu.grade}
-                      </span>
-                    </div>
-                    <div className="text-xs text-slate-500 space-y-1">
-                      <div>사용 중인 교재: <strong className="text-slate-800">{usingBooks.length}권</strong></div>
-                      <div>사용 완료 교재: <strong className="text-slate-600">{completedBooks.length}권</strong></div>
-                    </div>
-                    {usingBooks.length > 0 && (
-                      <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-wrap gap-1">
-                        {usingBooks.map(b => (
-                          <span
-                            key={b.id}
-                            className={`text-[11px] px-2 py-0.5 rounded font-medium ${
-                              b.paymentStatus === 'paid'
-                                ? 'bg-amber-200 text-amber-950'
-                                : 'bg-orange-100 text-orange-800'
-                            }`}
-                          >
-                            {b.bookTitle}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'add' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <form onSubmit={handleAddSingle} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-              <h2 className="font-bold text-slate-900 flex items-center gap-2">
-                <Plus className="w-5 h-5 text-indigo-600" />
-                새 교재 개별 등록
-              </h2>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div className="col-span-2">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">학생 이름</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="예: 김서율"
-                    value={newStudentName}
-                    onChange={(e) => setNewStudentName(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">학년</label>
-                  <select
-                    value={newGrade}
-                    onChange={(e) => setNewGrade(e.target.value)}
-                    className="w-full px-2 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                  >
-                    {grades.filter(g => g !== '전체').map(g => (
-                      <option key={g} value={g}>{g}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">새 교재명</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="예: 리피트개념1-1"
-                  value={newBookTitle}
-                  onChange={(e) => setNewBookTitle(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">교재비 (원)</label>
-                <input
-                  type="number"
-                  placeholder="15000"
-                  value={newPrice}
-                  onChange={(e) => setNewPrice(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-lg text-sm"
-              >
-                주황색(입금대기)으로 등록하기
-              </button>
-            </form>
-
-            <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-              <h2 className="font-bold text-slate-900 flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
-                엑셀 데이터 복사 · 붙여넣기
-              </h2>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                엑셀에서 <strong>[학생명 / 학년 / 교재명 / 가격]</strong> 영역을 드래그해 복사(Ctrl+C)한 뒤 아래 칸에 붙여넣기(Ctrl+V) 하세요. 이미 사용 중으로 등록된 교재는 자동으로 중복 제외됩니다.
-              </p>
-              <textarea
-                rows={6}
-                placeholder={`손아윤\t중1\t리피트개념1-1\t16000\n박서후\t초4\t수력4-1\t14500`}
-                value={pasteText}
-                onChange={(e) => setPasteText(e.target.value)}
-                className="w-full p-3 border border-slate-300 rounded-lg text-xs font-mono bg-slate-50"
-              />
-              <button
-                type="button"
-                onClick={handlePasteImport}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg text-sm"
-              >
-                붙여넣은 명단(중복 자동 제외) 일괄 등록하기
-              </button>
-            </div>
-          </div>
-        )}
-      </main>
-
-      {selectedStudent && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-bold text-slate-900">{selectedStudent.name}</h3>
-                <span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">
-                  {selectedStudent.grade}
-                </span>
-              </div>
-              <button
-                onClick={() => setSelectedStudent(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {(() => {
-              const studentBooks = textbookRecords.filter(
-                r => r.studentName === selectedStudent.name && r.grade === selectedStudent.grade
-              );
-              const usingList = studentBooks.filter(r => r.studyStatus === 'using');
-              const doneList = studentBooks.filter(r => r.studyStatus === 'completed');
-
-              return (
-                <div className="mt-4 space-y-5">
-                  <div>
-                    <h4 className="text-xs font-bold text-indigo-600 uppercase tracking-wider mb-2">
-                      현재 사용 중인 교재 ({usingList.length}권)
-                    </h4>
-                    {usingList.length === 0 ? (
-                      <p className="text-xs text-slate-400 py-3 bg-slate-50 rounded-lg text-center">
-                        현재 사용 중인 교재가 없습니다.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {usingList.map(book => (
-                          <div key={book.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
-                            <div>
-                              <div className="font-semibold text-sm text-slate-900">{book.bookTitle}</div>
-                              <div className="flex items-center gap-2 mt-1">
-                                <button
-                                  onClick={() => togglePaymentStatus(book)}
-                                  className={`text-[11px] font-bold px-2 py-0.5 rounded ${
-                                    book.paymentStatus === 'paid'
-                                      ? 'bg-amber-300 text-amber-950'
-                                      : 'bg-orange-500 text-white'
-                                  }`}
-                                >
-                                  {book.paymentStatus === 'paid' ? '입금완료(노랑)' : '입금대기(주황)'}
-                                </button>
-                                <span className="text-xs text-slate-500">{book.price?.toLocaleString()}원</span>
-                              </div>
-                            </div>
-                            <button
-                              onClick={() => toggleStudyStatus(book)}
-                              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
-                            >
-                              사용완료 처리
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
-                      사용 완료한 교재 이력 ({doneList.length}권)
-                    </h4>
-                    {doneList.length === 0 ? (
-                      <p className="text-xs text-slate-400 py-3 bg-slate-50 rounded-lg text-center">
-                        완료된 교재 이력이 없습니다.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {doneList.map(book => (
-                          <div key={book.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                            <div>
-                              <div className="font-medium text-sm text-slate-600 line-through">{book.bookTitle}</div>
-                              <span className="text-[11px] text-slate-400">
-                                {book.paymentStatus === 'paid' ? '입금완료' : '미입금'}
-                              </span>
-                            </div>
-                            <button
-                              onClick={() => toggleStudyStatus(book)}
-                              className="text-xs text-indigo-600 hover:underline font-medium"
-                            >
-                              다시 사용중으로
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
