@@ -134,6 +134,11 @@ export default function App() {
       });
       list.sort((a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName));
       setRecords(list);
+      
+      // 삭제된 문서가 selectedIds에 남아있지 않도록 자동 동기화
+      const validSet = new Set(list.map(item => item.id));
+      setSelectedIds(prev => prev.filter(id => validSet.has(id)));
+      
       setLoading(false);
     }, (error) => {
       console.error("Firebase 연결 오류:", error);
@@ -214,27 +219,38 @@ export default function App() {
   };
 
   const handleBulkPaid = async () => {
-    if (selectedIds.length === 0) return;
-    const batch = writeBatch(db);
-    selectedIds.forEach((id) => {
-      batch.update(doc(db, COLLECTION_NAME, id), { paymentStatus: 'paid' });
-    });
-    await batch.commit();
-    setSelectedIds([]);
-    showToast(`${selectedIds.length}건 일괄 입금완료 처리되었습니다.`);
+    const validIds = selectedIds.filter(id => records.some(r => r.id === id));
+    if (validIds.length === 0) {
+      setSelectedIds([]);
+      return;
+    }
+    try {
+      await Promise.all(
+        validIds.map((id) => updateDoc(doc(db, COLLECTION_NAME, id), { paymentStatus: 'paid' }))
+      );
+      setSelectedIds([]);
+      showToast(`${validIds.length}건 일괄 입금완료 처리되었습니다.`);
+    } catch (err) {
+      alert('일괄 입금완료 처리 중 오류가 발생했습니다.\n' + err.message);
+    }
   };
 
   const handleBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
-    if (!window.confirm(`선택한 ${selectedIds.length}건의 교재 내역을 정말 삭제하시겠습니까?\n(삭제 후에는 복구할 수 없습니다.)`)) return;
-    const batch = writeBatch(db);
-    selectedIds.forEach((id) => {
-      batch.delete(doc(db, COLLECTION_NAME, id));
-    });
-    await batch.commit();
-    const deletedCount = selectedIds.length;
-    setSelectedIds([]);
-    showToast(`${deletedCount}건이 일괄 삭제되었습니다.`);
+    const validIds = selectedIds.filter(id => records.some(r => r.id === id));
+    if (validIds.length === 0) {
+      setSelectedIds([]);
+      return;
+    }
+    if (!window.confirm(`선택한 ${validIds.length}건의 교재 내역을 정말 삭제하시겠습니까?\n(삭제 후에는 복구할 수 없습니다.)`)) return;
+    try {
+      await Promise.all(
+        validIds.map((id) => deleteDoc(doc(db, COLLECTION_NAME, id)))
+      );
+      setSelectedIds([]);
+      showToast(`${validIds.length}건이 일괄 삭제되었습니다.`);
+    } catch (err) {
+      alert('일괄 삭제 중 오류가 발생했습니다.\n' + err.message);
+    }
   };
 
   const copyBillingMessage = (item) => {
@@ -331,6 +347,7 @@ export default function App() {
   const handleDelete = async (id) => {
     if (!window.confirm('이 내역을 삭제하시겠습니까?')) return;
     await deleteDoc(doc(db, COLLECTION_NAME, id));
+    setSelectedIds(prev => prev.filter(item => item !== id));
     showToast('삭제되었습니다.');
   };
 
@@ -563,12 +580,14 @@ export default function App() {
                 <span className="text-sm font-medium">{selectedIds.length}건 선택됨</span>
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={handleBulkPaid}
                     className="bg-amber-300 text-slate-900 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-amber-200"
                   >
                     선택 항목 노란색(입금완료) 변경
                   </button>
                   <button
+                    type="button"
                     onClick={handleBulkDelete}
                     className="bg-red-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-red-600 flex items-center gap-1"
                   >
