@@ -9,7 +9,7 @@ import {
   Users, FileSpreadsheet, Trash2, X, Check, RefreshCw, CheckSquare,
   ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
   KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
-  Megaphone, Pin, Send, UserX
+  Megaphone, Pin, Send, UserX, MessageSquare
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -29,6 +29,7 @@ const LOGS_COLLECTION = 'academy_daily_logs_v1';
 const REPORTS_COLLECTION = 'academy_monthly_reports_v1';
 const STUDENT_TEACHER_COLLECTION = 'academy_student_teachers_v1';
 const NOTICES_COLLECTION = 'academy_notices_v1';
+const STAFF_CHAT_COLLECTION = 'academy_staff_chat_v1';
 const MAKEUPS_COLLECTION = 'academy_makeups_v1';
 const SETTINGS_DOC = doc(db, 'academy_settings', 'auth_v1');
 
@@ -153,10 +154,11 @@ export default function App() {
   const [monthlyDrafts, setMonthlyDrafts] = useState({});
   const [studentTeachers, setStudentTeachers] = useState({});
   const [notices, setNotices] = useState([]);
+  const [staffChats, setStaffChats] = useState([]);
   const [makeups, setMakeups] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // 탭 및 공통 UI 상태 (첫 화면은 항상 'notices' 공지사항)
+  // 탭 및 공통 UI 상태 (첫 화면은 항상 'notices' 공지·소통)
   const [activeTab, setActiveTab] = useState('notices');
   const [gradeFilter, setGradeFilter] = useState('전체');
   const [statusFilter, setStatusFilter] = useState('전체');
@@ -166,10 +168,14 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState('');
   const [showPaidSection, setShowPaidSection] = useState(true);
 
-  // 공지사항 채팅방 입력 상태
+  // 왼쪽 창: 원장 일방 공지 입력 상태
   const [noticeCategory, setNoticeCategory] = useState('weekly'); // 'pinned' | 'weekly' | 'normal'
   const [noticeText, setNoticeText] = useState('');
   const [noticeFilter, setNoticeFilter] = useState('전체');
+
+  // 오른쪽 창: 전체 소통 채팅방 입력 상태
+  const [chatTag, setChatTag] = useState('전달'); // '전달' | '새교재' | '교재완료' | '결석'
+  const [chatText, setChatText] = useState('');
 
   // 결석·보강 탭 상태
   const [absDate, setAbsDate] = useState(getTodayStr());
@@ -191,7 +197,7 @@ export default function App() {
   const [newPrice, setNewPrice] = useState('');
   const [pasteText, setPasteText] = useState('');
 
-  // 신규 학생 등록 상태 (학생 등록·배정 탭)
+  // 신규 학생 등록 상태 (원장 전용)
   const [regStudentName, setRegStudentName] = useState('');
   const [regStudentGrade, setRegStudentGrade] = useState('초5');
   const [regStudentTeacher, setRegStudentTeacher] = useState('');
@@ -325,6 +331,15 @@ export default function App() {
       setNotices(list);
     }, () => {});
 
+    const unsubStaffChats = onSnapshot(collection(db, STAFF_CHAT_COLLECTION), (snapshot) => {
+      const list = [];
+      snapshot.forEach((docSnap) => {
+        list.push({ id: docSnap.id, ...docSnap.data() });
+      });
+      list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      setStaffChats(list);
+    }, () => {});
+
     const unsubMakeups = onSnapshot(collection(db, MAKEUPS_COLLECTION), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => {
@@ -340,6 +355,7 @@ export default function App() {
       unsubReports();
       unsubAssign();
       unsubNotices();
+      unsubStaffChats();
       unsubMakeups();
     };
   }, []);
@@ -378,7 +394,7 @@ export default function App() {
     showToast('비밀번호가 변경되었습니다.');
   };
 
-  // --- 공지사항 채팅방 등록/고정/삭제 ---
+  // --- 왼쪽 창: 원장 일방 공지 등록/고정/삭제 (원장만 가능) ---
   const handleSendNotice = async (e) => {
     e.preventDefault();
     if (!isDirector) return;
@@ -394,7 +410,7 @@ export default function App() {
       createdAt: Date.now()
     });
     setNoticeText('');
-    showToast('공지가 등록되었습니다.');
+    showToast('원장 공지가 등록되었습니다.');
   };
 
   const handleToggleNoticePin = async (notice) => {
@@ -411,6 +427,29 @@ export default function App() {
     if (!window.confirm('이 공지를 삭제하시겠습니까?')) return;
     await deleteDoc(doc(db, NOTICES_COLLECTION, id));
     showToast('공지가 삭제되었습니다.');
+  };
+
+  // --- 오른쪽 창: 전체 소통 채팅방 메시지 전송/삭제 (원장 + 선생님 모두 가능) ---
+  const handleSendStaffChat = async (e) => {
+    e.preventDefault();
+    const trimmed = chatText.trim();
+    if (!trimmed) return;
+
+    const newId = `chat_${Date.now()}`;
+    await setDoc(doc(db, STAFF_CHAT_COLLECTION, newId), {
+      tag: chatTag,
+      content: trimmed,
+      author: currentUser,
+      createdAt: Date.now()
+    });
+    setChatText('');
+  };
+
+  const handleDeleteStaffChat = async (item) => {
+    if (!isDirector && item.author !== currentUser) return;
+    if (!window.confirm('이 메시지를 삭제하시겠습니까?')) return;
+    await deleteDoc(doc(db, STAFF_CHAT_COLLECTION, item.id));
+    showToast('메시지가 삭제되었습니다.');
   };
 
   // --- 결석 / 보강 관리 로직 ---
@@ -591,9 +630,10 @@ export default function App() {
     return allRosterStudents.filter(s => s.classTime === selectedBatchClass);
   }, [allRosterStudents, selectedBatchClass]);
 
-  // --- 신규 학생 등록 & 퇴원생 삭제 로직 ---
+  // --- 신규 학생 등록 & 퇴원생 삭제 로직 (원장 전용) ---
   const handleRegisterNewStudent = async (e) => {
     e.preventDefault();
+    if (!isDirector) return;
     const cleanName = regStudentName.trim();
     if (!cleanName) return;
 
@@ -617,6 +657,7 @@ export default function App() {
   };
 
   const handleWithdrawStudent = async (studentName, grade) => {
+    if (!isDirector) return;
     if (!window.confirm(
       `[${studentName} (${grade})] 학생을 퇴원 처리(명단에서 삭제)하시겠습니까?\n\n` +
       `• 전체 학생 명단, 일지, 월말 보고서에서 모두 삭제됩니다.\n` +
@@ -647,8 +688,9 @@ export default function App() {
     }
   };
 
-  // --- 담당 선생님 및 반 배정 로직 ---
+  // --- 담당 선생님 및 반 배정 로직 (원장 전용) ---
   const handleAssignTeacher = async (studentName, grade, teacherName) => {
+    if (!isDirector) return;
     const docId = `${studentName}_${grade}`;
     const existingClass = studentTeachers[docId]?.classTime || '';
     await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
@@ -666,6 +708,7 @@ export default function App() {
   };
 
   const handleUpdateStudentClass = async (studentName, grade, newClassVal) => {
+    if (!isDirector) return;
     const docId = `${studentName}_${grade}`;
     const existingTeacher = studentTeachers[docId]?.teacher || '';
     await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
@@ -683,7 +726,7 @@ export default function App() {
   };
 
   const handleBulkAssignPaste = async () => {
-    if (!assignPasteText.trim()) return;
+    if (!isDirector || !assignPasteText.trim()) return;
     const batch = writeBatch(db);
     const lines = assignPasteText.trim().split('\n');
     let count = 0;
@@ -1095,6 +1138,7 @@ export default function App() {
   };
 
   const handleCreateNewBatchClass = () => {
+    if (!isDirector) return;
     const trimmed = newBatchClassInput.trim();
     if (!trimmed) return;
     setSelectedBatchClass(trimmed);
@@ -1140,8 +1184,9 @@ export default function App() {
         createdAt: Date.now()
       });
 
-      const assignKey = `${logStudentName.trim()}_${resolvedGrade}`;
-      if (resolvedGrade !== '미지정') {
+      // 원장만 담당·반 자동 등록 권한 허용
+      if (isDirector && resolvedGrade !== '미지정') {
+        const assignKey = `${logStudentName.trim()}_${resolvedGrade}`;
         const existing = studentTeachers[assignKey] || {};
         await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, assignKey), {
           studentName: logStudentName.trim(),
@@ -1464,7 +1509,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </form>
 
           <p className="text-[11px] text-slate-400 text-center mt-5">
-            교재 수납 관리는 원장 계정 접속 시에만 표시됩니다.
+            교재 수납 및 학생 배정 관리는 원장 계정에서 처리됩니다.
           </p>
         </div>
       </div>
@@ -1586,7 +1631,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
       )}
 
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="bg-indigo-600 text-white p-2 rounded-lg">
               <BookOpen className="w-5 h-5" />
@@ -1634,7 +1679,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
         </div>
 
         {/* 상단 탭 바 */}
-        <div className="max-w-5xl mx-auto px-4 flex border-t border-slate-100 overflow-x-auto">
+        <div className="max-w-6xl mx-auto px-4 flex border-t border-slate-100 overflow-x-auto">
           <button
             onClick={() => setActiveTab('notices')}
             className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
@@ -1642,7 +1687,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
             }`}
           >
             <Megaphone className="w-4 h-4" />
-            공지사항 ({notices.length})
+            공지·소통방 ({notices.length + staffChats.length})
           </button>
 
           <button
@@ -1716,28 +1761,29 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
             }`}
           >
             <UserCheck className="w-4 h-4" />
-            학생 등록·배정 ({allRosterStudents.length})
+            {isDirector ? `학생 등록·배정 (${allRosterStudents.length})` : `학생 명단 (${allRosterStudents.length})`}
           </button>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 pt-5">
-        {/* ================= 0-1. 공지사항 채팅방 탭 (로그인 첫 페이지) ================= */}
+      <main className="max-w-6xl mx-auto px-4 pt-5">
+        {/* ================= 0-1. 공지사항 2분할 창 (왼쪽: 원장 공지 / 오른쪽: 전체 소통방) ================= */}
         {activeTab === 'notices' && (
           <div className="space-y-4">
+            {/* 상단 고정 공지 배너 */}
             {pinnedNotices.length > 0 && (
-              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-2xs space-y-2.5">
+              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-2xs space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
                   <Pin className="w-4 h-4 text-amber-600 fill-amber-500" />
                   상단 고정 공지 (계속 숙지할 사항)
                 </div>
-                <div className="space-y-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   {pinnedNotices.map(item => (
                     <div
                       key={`pin_${item.id}`}
-                      className="bg-white/90 border border-amber-200 rounded-xl p-3 flex items-start justify-between gap-2"
+                      className="bg-white/95 border border-amber-200 rounded-xl p-2.5 flex items-start justify-between gap-2"
                     >
-                      <div className="text-sm text-slate-900 whitespace-pre-wrap leading-relaxed font-medium">
+                      <div className="text-xs sm:text-sm text-slate-900 whitespace-pre-wrap leading-relaxed font-medium">
                         {item.content}
                       </div>
                       {isDirector && (
@@ -1746,7 +1792,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                           onClick={() => handleToggleNoticePin(item)}
                           className="text-[11px] text-amber-700 hover:underline shrink-0 font-semibold"
                         >
-                          고정해제
+                          해제
                         </button>
                       )}
                     </div>
@@ -1755,181 +1801,302 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </div>
             )}
 
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
-              <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Megaphone className="w-4 h-4 text-amber-400" />
-                  <span className="font-bold text-sm">학원 공지 · 주간 할 일 채팅방</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  {['전체', '이번주', '고정'].map(f => (
-                    <button
-                      key={f}
-                      type="button"
-                      onClick={() => setNoticeFilter(f)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
-                        noticeFilter === f
-                          ? 'bg-amber-400 text-slate-900'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      {f === '이번주' ? '이번주 할일' : f === '고정' ? '상시 고정' : '전체'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="p-4 bg-[#e9eef5] min-h-[340px] max-h-[520px] overflow-y-auto space-y-3.5">
-                {filteredNotices.length === 0 ? (
-                  <div className="text-center py-16 text-slate-500 text-sm">
-                    등록된 공지사항이 없습니다.
-                    {isDirector && ' 아래 입력창에서 이번 주 할 일이나 학원 공지를 작성해 보세요.'}
+            {/* 좌우 2개 창 (왼쪽: 원장 전용 공지 / 오른쪽: 모두 자유롭게 쓰는 소통 채팅방) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* [왼쪽 창] 원장 공지 (원장만 작성 가능) */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+                <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Megaphone className="w-4 h-4 text-amber-400" />
+                    <span className="font-bold text-sm">원장 공지 · 주간 할 일</span>
                   </div>
-                ) : (
-                  filteredNotices.map(item => {
-                    const isWeekly = item.category === 'weekly';
-                    const isPinned = item.isPinned;
-                    return (
-                      <div key={item.id} className="flex flex-col items-start max-w-2xl">
-                        <div className="flex items-center gap-1.5 mb-1 px-1">
-                          <span className="text-xs font-extrabold text-slate-800">{item.author || '원장'}</span>
-                          {isPinned && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-slate-900">
-                              상시 고정
-                            </span>
-                          )}
-                          {isWeekly && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">
-                              이번주 할일
-                            </span>
-                          )}
-                          {!isPinned && !isWeekly && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-slate-600">
-                              일반 공지
-                            </span>
-                          )}
-                        </div>
+                  <div className="flex items-center gap-1">
+                    {['전체', '이번주', '고정'].map(f => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setNoticeFilter(f)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                          noticeFilter === f
+                            ? 'bg-amber-400 text-slate-900'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {f === '이번주' ? '이번주' : f === '고정' ? '고정' : '전체'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-                        <div className="flex items-end gap-2 w-full">
-                          <div
-                            className={`rounded-2xl rounded-tl-xs px-4 py-3 shadow-2xs text-sm whitespace-pre-wrap leading-relaxed border ${
-                              isPinned
-                                ? 'bg-amber-50 border-amber-300 text-slate-900'
-                                : isWeekly
-                                  ? 'bg-white border-indigo-200 text-slate-900'
-                                  : 'bg-white border-slate-200 text-slate-800'
-                            }`}
-                          >
-                            {item.content}
-                          </div>
-
-                          <div className="flex flex-col items-start gap-1 shrink-0 pb-0.5">
-                            <span className="text-[10px] text-slate-500">{formatNoticeTime(item.createdAt)}</span>
-                            {isDirector && (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleNoticePin(item)}
-                                  className={`p-1 rounded hover:bg-white/80 ${
-                                    isPinned ? 'text-amber-600' : 'text-slate-400 hover:text-amber-600'
-                                  }`}
-                                  title={isPinned ? '상단 고정 해제' : '상단 고정'}
-                                >
-                                  <Pin className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteNotice(item.id)}
-                                  className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-white/80"
-                                  title="삭제"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                <div className="p-4 bg-slate-100/80 h-[400px] overflow-y-auto space-y-3">
+                  {filteredNotices.length === 0 ? (
+                    <div className="text-center py-20 text-slate-400 text-xs">
+                      등록된 원장 공지사항이 없습니다.
+                    </div>
+                  ) : (
+                    filteredNotices.map(item => {
+                      const isWeekly = item.category === 'weekly';
+                      const isPinned = item.isPinned;
+                      return (
+                        <div key={item.id} className="flex flex-col items-start">
+                          <div className="flex items-center gap-1.5 mb-1 px-1">
+                            <span className="text-xs font-extrabold text-slate-800">{item.author || '원장'}</span>
+                            {isPinned && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-slate-900">
+                                상시 고정
+                              </span>
+                            )}
+                            {isWeekly && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">
+                                이번주 할일
+                              </span>
+                            )}
+                            {!isPinned && !isWeekly && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200">
+                                공지
+                              </span>
                             )}
                           </div>
+
+                          <div className="flex items-end gap-1.5 max-w-full">
+                            <div
+                              className={`rounded-2xl rounded-tl-xs px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border ${
+                                isPinned
+                                  ? 'bg-amber-50 border-amber-300 text-slate-900'
+                                  : isWeekly
+                                    ? 'bg-white border-indigo-200 text-slate-900'
+                                    : 'bg-white border-slate-200 text-slate-800'
+                              }`}
+                            >
+                              {item.content}
+                            </div>
+
+                            <div className="flex flex-col items-start gap-0.5 shrink-0 pb-0.5">
+                              <span className="text-[10px] text-slate-400">{formatNoticeTime(item.createdAt)}</span>
+                              {isDirector && (
+                                <div className="flex items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleNoticePin(item)}
+                                    className={`p-1 rounded hover:bg-white ${
+                                      isPinned ? 'text-amber-600' : 'text-slate-400 hover:text-amber-600'
+                                    }`}
+                                    title={isPinned ? '고정 해제' : '상단 고정'}
+                                  >
+                                    <Pin className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteNotice(item.id)}
+                                    className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-white"
+                                    title="삭제"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })
+                      );
+                    })
+                  )}
+                </div>
+
+                {isDirector ? (
+                  <form onSubmit={handleSendNotice} className="p-3 bg-white border-t border-slate-200 space-y-2 mt-auto">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setNoticeCategory('weekly')}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                          noticeCategory === 'weekly'
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        이번주 할일
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNoticeCategory('pinned')}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                          noticeCategory === 'pinned'
+                            ? 'bg-amber-400 text-slate-900 border-amber-500'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        상시 고정
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNoticeCategory('normal')}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                          noticeCategory === 'normal'
+                            ? 'bg-slate-800 text-white border-slate-800'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        일반 공지
+                      </button>
+                    </div>
+
+                    <div className="flex gap-2 items-end">
+                      <textarea
+                        rows={2}
+                        placeholder="원장 공지 입력... (Enter 전송)"
+                        value={noticeText}
+                        onChange={(e) => setNoticeText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            handleSendNotice(e);
+                          }
+                        }}
+                        className="flex-1 p-2 border border-slate-300 rounded-xl text-xs sm:text-sm resize-none focus:outline-none focus:border-indigo-600"
+                      />
+                      <button
+                        type="submit"
+                        className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        공지
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 text-center mt-auto">
+                    원장님 공지 전용 창입니다. 전달사항은 오른쪽 소통방을 이용해 주세요.
+                  </div>
                 )}
               </div>
 
-              {isDirector ? (
-                <form onSubmit={handleSendNotice} className="p-3 bg-white border-t border-slate-200 space-y-2.5">
+              {/* [오른쪽 창] 전체 소통 · 전달 채팅방 (원장 + 선생님 4명 모두 작성 가능) */}
+              <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
+                <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-indigo-200" />
+                    <span className="font-bold text-sm">선생님 소통 · 실시간 전달방</span>
+                  </div>
+                  <span className="text-[11px] text-indigo-100">새 교재 · 완료 · 결석 등 자유 공유</span>
+                </div>
+
+                <div className="p-4 bg-[#e9eef5] h-[400px] overflow-y-auto space-y-3">
+                  {staffChats.length === 0 ? (
+                    <div className="text-center py-20 text-slate-500 text-xs">
+                      새 교재 배정, 교재 완료, 학생 결석 등 전달할 내용을 자유롭게 적어주세요.
+                    </div>
+                  ) : (
+                    staffChats.map(msg => {
+                      const isMine = msg.author === currentUser;
+                      const tagStyle =
+                        msg.tag === '새교재'
+                          ? 'bg-orange-500 text-white'
+                          : msg.tag === '교재완료'
+                            ? 'bg-emerald-600 text-white'
+                            : msg.tag === '결석'
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-slate-600 text-white';
+
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                        >
+                          <div className="flex items-center gap-1.5 mb-1 px-1">
+                            <span className="text-xs font-extrabold text-slate-800">{msg.author}</span>
+                            {msg.tag && (
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${tagStyle}`}>
+                                {msg.tag}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className={`flex items-end gap-1.5 max-w-[90%] ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+                            <div
+                              className={`rounded-2xl px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border ${
+                                isMine
+                                  ? 'bg-indigo-600 text-white border-indigo-600 rounded-tr-xs'
+                                  : 'bg-white text-slate-900 border-slate-200 rounded-tl-xs'
+                              }`}
+                            >
+                              {msg.content}
+                            </div>
+
+                            <div className={`flex flex-col gap-0.5 shrink-0 pb-0.5 ${isMine ? 'items-end' : 'items-start'}`}>
+                              <span className="text-[10px] text-slate-500">{formatNoticeTime(msg.createdAt)}</span>
+                              {(isDirector || isMine) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteStaffChat(msg)}
+                                  className="p-0.5 rounded text-slate-400 hover:text-red-500"
+                                  title="삭제"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* 모두 작성 가능한 하단 입력창 */}
+                <form onSubmit={handleSendStaffChat} className="p-3 bg-white border-t border-slate-200 space-y-2 mt-auto">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-bold text-slate-500 mr-1">공지 종류:</span>
-                    <button
-                      type="button"
-                      onClick={() => setNoticeCategory('weekly')}
-                      className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
-                        noticeCategory === 'weekly'
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-slate-50 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      이번주 할일
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNoticeCategory('pinned')}
-                      className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
-                        noticeCategory === 'pinned'
-                          ? 'bg-amber-400 text-slate-900 border-amber-500'
-                          : 'bg-slate-50 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      상시 고정 공지
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNoticeCategory('normal')}
-                      className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
-                        noticeCategory === 'normal'
-                          ? 'bg-slate-800 text-white border-slate-800'
-                          : 'bg-slate-50 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      일반 전달
-                    </button>
+                    <span className="text-[11px] font-bold text-slate-400 mr-0.5">말머리:</span>
+                    {[
+                      { label: '전달', active: 'bg-slate-800 text-white border-slate-800' },
+                      { label: '새교재', active: 'bg-orange-500 text-white border-orange-500' },
+                      { label: '교재완료', active: 'bg-emerald-600 text-white border-emerald-600' },
+                      { label: '결석', active: 'bg-rose-600 text-white border-rose-600' }
+                    ].map(t => (
+                      <button
+                        key={t.label}
+                        type="button"
+                        onClick={() => setChatTag(t.label)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                          chatTag === t.label ? t.active : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
                   </div>
 
                   <div className="flex gap-2 items-end">
                     <textarea
                       rows={2}
-                      placeholder="선생님들께 공유할 공지나 이번 주 할 일을 입력하세요... (Enter 전송 / Shift+Enter 줄바꿈)"
-                      value={noticeText}
-                      onChange={(e) => setNoticeText(e.target.value)}
+                      placeholder={`${currentUser} 이름으로 전달할 내용을 입력하세요... (Enter 전송)`}
+                      value={chatText}
+                      onChange={(e) => setChatText(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
-                          handleSendNotice(e);
+                          handleSendStaffChat(e);
                         }
                       }}
-                      className="flex-1 p-2.5 border border-slate-300 rounded-xl text-sm resize-none focus:outline-none focus:border-indigo-600"
+                      className="flex-1 p-2 border border-slate-300 rounded-xl text-xs sm:text-sm resize-none focus:outline-none focus:border-indigo-600"
                     />
                     <button
                       type="submit"
-                      className="px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-xs"
+                      className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"
                     >
-                      <Send className="w-4 h-4" />
+                      <Send className="w-3.5 h-3.5" />
                       전송
                     </button>
                   </div>
                 </form>
-              ) : (
-                <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 text-center">
-                  공지사항 작성 및 수정은 원장님 계정에서 가능합니다.
-                </div>
-              )}
+              </div>
             </div>
           </div>
         )}
 
-        {/* ================= 0-2. 결석 · 보강 확인 탭 (가로 3열 미니 카드 + 클릭 시 상세 팝업) ================= */}
+        {/* ================= 0-2. 결석 · 보강 확인 탭 ================= */}
         {activeTab === 'makeups' && (
           <div className="space-y-6">
-            {/* 결석 학생 등록 폼 */}
             <form onSubmit={handleAddAbsenceMakeup} className="bg-white p-5 rounded-2xl border border-rose-200 shadow-2xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base">
@@ -2152,7 +2319,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 </div>
               )}
 
-              {/* 보강 완료된 내역 (접어두기 기본 · 필요 시 확인/영구삭제) */}
               {completedMakeups.length > 0 && (
                 <div className="pt-4 border-t border-dashed border-slate-200">
                   <button
@@ -2635,7 +2801,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 <div className="p-3.5 bg-emerald-50/60 rounded-xl border border-emerald-200 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-emerald-900">1단계 · 수업 반 선택</span>
-                    {selectedBatchClass && (
+                    {isDirector && selectedBatchClass && (
                       <button
                         type="button"
                         onClick={() => setShowClassRosterPicker(!showClassRosterPicker)}
@@ -2646,7 +2812,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                     )}
                   </div>
 
-                  {availableClasses.length > 0 && (
+                  {availableClasses.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
                       {availableClasses.map(cls => (
                         <button
@@ -2666,33 +2832,43 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                         </button>
                       ))}
                     </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">
+                      {isDirector
+                        ? '아래에서 새 반 이름을 입력해 반을 만들어 주세요.'
+                        : '아직 등록된 반이 없습니다. 원장님께 반 배정을 요청해 주세요.'}
+                    </p>
                   )}
 
-                  <div className="flex gap-2 pt-1">
-                    <input
-                      type="text"
-                      placeholder="새 반 이름 입력 (예: 월수금3, 화목4:30)"
-                      value={newBatchClassInput}
-                      onChange={(e) => setNewBatchClassInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleCreateNewBatchClass();
-                        }
-                      }}
-                      className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleCreateNewBatchClass}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold whitespace-nowrap"
-                    >
-                      반 열기 / 만들기
-                    </button>
-                  </div>
+                  {/* 원장 전용 새 반 만들기 */}
+                  {isDirector && (
+                    <div className="flex gap-2 pt-1">
+                      <input
+                        type="text"
+                        placeholder="새 반 이름 입력 (예: 월수금3, 화목4:30)"
+                        value={newBatchClassInput}
+                        onChange={(e) => setNewBatchClassInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleCreateNewBatchClass();
+                          }
+                        }}
+                        className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCreateNewBatchClass}
+                        className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold whitespace-nowrap"
+                      >
+                        반 열기 / 만들기
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {selectedBatchClass && showClassRosterPicker && (
+                {/* 반 학생 추가/편집 피커 (원장 전용) */}
+                {isDirector && selectedBatchClass && showClassRosterPicker && (
                   <div className="p-3.5 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-indigo-950">
@@ -2743,13 +2919,15 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                         <p className="text-xs text-slate-600 font-medium">
                           아직 <strong>[{selectedBatchClass}]</strong> 반에 배정된 학생이 없습니다.
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setShowClassRosterPicker(true)}
-                          className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold"
-                        >
-                          + 이 반에 학생 추가하기
-                        </button>
+                        {isDirector && (
+                          <button
+                            type="button"
+                            onClick={() => setShowClassRosterPicker(true)}
+                            className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold"
+                          >
+                            + 이 반에 학생 추가하기
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <>
@@ -3268,7 +3446,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
 
             {monthlyReportList.length === 0 ? (
               <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">
-                해당 조건에 맞는 담당 학생이 없습니다. [학생 등록·배정] 탭에서 학생을 배정해 주세요.
+                해당 조건에 맞는 담당 학생이 없습니다.
               </div>
             ) : (
               <div className="space-y-4">
@@ -3358,67 +3536,74 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 6. 신규 학생 등록 · 담당·반 배정 · 퇴원생 삭제 탭 ================= */}
+        {/* ================= 6. 학생 등록·배정 탭 (원장만 수정/퇴원 가능, 선생님은 조회만) ================= */}
         {activeTab === 'assign' && (
           <div className="space-y-5">
-            <form onSubmit={handleRegisterNewStudent} className="bg-white p-4 rounded-xl border border-indigo-200 shadow-2xs space-y-3">
-              <h2 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                <UserPlus className="w-4 h-4 text-indigo-600" />
-                신규 학생 등록
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-                <input
-                  type="text"
-                  required
-                  placeholder="학생 이름 (예: 홍길동)"
-                  value={regStudentName}
-                  onChange={(e) => setRegStudentName(e.target.value)}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-                <select
-                  value={regStudentGrade}
-                  onChange={(e) => setRegStudentGrade(e.target.value)}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                >
-                  {grades.filter(g => g !== '전체').map(g => (
-                    <option key={g} value={g}>{g}</option>
-                  ))}
-                </select>
-                <select
-                  value={regStudentTeacher}
-                  onChange={(e) => setRegStudentTeacher(e.target.value)}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                >
-                  <option value="">담당 선생님 선택</option>
-                  {STAFF_LIST.map(st => (
-                    <option key={st} value={st}>{st}</option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  placeholder="반 (예: 월수금3)"
-                  value={regStudentClass}
-                  onChange={(e) => setRegStudentClass(e.target.value)}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-                <button
-                  type="submit"
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg text-sm flex items-center justify-center gap-1"
-                >
-                  <Plus className="w-4 h-4" />
-                  신규 등록
-                </button>
-              </div>
-            </form>
+            {/* 신규 학생 등록 카드 (원장 전용) */}
+            {isDirector && (
+              <form onSubmit={handleRegisterNewStudent} className="bg-white p-4 rounded-xl border border-indigo-200 shadow-2xs space-y-3">
+                <h2 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                  <UserPlus className="w-4 h-4 text-indigo-600" />
+                  신규 학생 등록
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder="학생 이름 (예: 홍길동)"
+                    value={regStudentName}
+                    onChange={(e) => setRegStudentName(e.target.value)}
+                    className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                  <select
+                    value={regStudentGrade}
+                    onChange={(e) => setRegStudentGrade(e.target.value)}
+                    className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                  >
+                    {grades.filter(g => g !== '전체').map(g => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={regStudentTeacher}
+                    onChange={(e) => setRegStudentTeacher(e.target.value)}
+                    className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                  >
+                    <option value="">담당 선생님 선택</option>
+                    {STAFF_LIST.map(st => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="반 (예: 월수금3)"
+                    value={regStudentClass}
+                    onChange={(e) => setRegStudentClass(e.target.value)}
+                    className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg text-sm flex items-center justify-center gap-1"
+                  >
+                    <Plus className="w-4 h-4" />
+                    신규 등록
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
               <div>
                 <h2 className="font-bold text-slate-900 text-base flex items-center gap-1.5">
                   <UserCheck className="w-5 h-5 text-indigo-600" />
-                  담당 선생님 · 반 배정 · 퇴원생 삭제 ({allRosterStudents.length}명)
+                  {isDirector
+                    ? `담당 선생님 · 반 배정 · 퇴원생 삭제 (${allRosterStudents.length}명)`
+                    : `학원 전체 학생 명단 조회 (${allRosterStudents.length}명)`}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  학생 이름을 누르면 바로 [학생별 교재] 화면이 열립니다. 담당 선생님과 반을 지정하거나 퇴원생을 삭제할 수 있습니다.
+                  {isDirector
+                    ? '학생 이름을 누르면 바로 [학생별 교재] 화면이 열립니다. 담당 선생님과 반을 지정하거나 퇴원생을 삭제할 수 있습니다.'
+                    : '학생 이름을 누르면 바로 [학생별 교재] 화면이 열립니다. (담당·반 배정 및 퇴원 처리는 원장님 계정 전용입니다.)'}
                 </p>
               </div>
 
@@ -3499,76 +3684,92 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                     ) : (
                       <span className="text-xs text-slate-400">미배정</span>
                     )}
-                    <input
-                      type="text"
-                      key={`cls_${stu.key}_${stu.classTime}`}
-                      defaultValue={stu.classTime || ''}
-                      placeholder="반 입력 (예: 월수금3)"
-                      onBlur={(e) => {
-                        if (e.target.value.trim() !== (stu.classTime || '')) {
-                          handleUpdateStudentClass(stu.studentName, stu.grade, e.target.value);
-                        }
-                      }}
-                      className="w-28 px-2 py-1 text-xs font-semibold bg-emerald-50/50 border border-emerald-200 rounded-lg text-emerald-900 placeholder:text-slate-400"
-                    />
+
+                    {/* 반 배정: 원장은 수정 가능, 선생님은 배지로 읽기만 가능 */}
+                    {isDirector ? (
+                      <input
+                        type="text"
+                        key={`cls_${stu.key}_${stu.classTime}`}
+                        defaultValue={stu.classTime || ''}
+                        placeholder="반 입력 (예: 월수금3)"
+                        onBlur={(e) => {
+                          if (e.target.value.trim() !== (stu.classTime || '')) {
+                            handleUpdateStudentClass(stu.studentName, stu.grade, e.target.value);
+                          }
+                        }}
+                        className="w-28 px-2 py-1 text-xs font-semibold bg-emerald-50/50 border border-emerald-200 rounded-lg text-emerald-900 placeholder:text-slate-400"
+                      />
+                    ) : (
+                      stu.classTime && (
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          {stu.classTime}
+                        </span>
+                      )
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {STAFF_LIST.map(staff => {
-                      const isSelected = stu.assignedTeacher === staff;
-                      return (
-                        <button
-                          key={staff}
-                          type="button"
-                          onClick={() => handleAssignTeacher(stu.studentName, stu.grade, isSelected ? '' : staff)}
-                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                            isSelected
-                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700'
-                          }`}
-                        >
-                          {staff}
-                        </button>
-                      );
-                    })}
+                  {/* 담당 선생님 지정 버튼 및 퇴원(삭제) 버튼: 원장 전용 */}
+                  {isDirector && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {STAFF_LIST.map(staff => {
+                        const isSelected = stu.assignedTeacher === staff;
+                        return (
+                          <button
+                            key={staff}
+                            type="button"
+                            onClick={() => handleAssignTeacher(stu.studentName, stu.grade, isSelected ? '' : staff)}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                              isSelected
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700'
+                            }`}
+                          >
+                            {staff}
+                          </button>
+                        );
+                      })}
 
-                    <button
-                      type="button"
-                      onClick={() => handleWithdrawStudent(stu.studentName, stu.grade)}
-                      className="ml-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 flex items-center gap-1"
-                      title="퇴원 처리 (전체 명단에서 삭제)"
-                    >
-                      <UserMinus className="w-3.5 h-3.5" />
-                      퇴원(삭제)
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => handleWithdrawStudent(stu.studentName, stu.grade)}
+                        className="ml-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 flex items-center gap-1"
+                        title="퇴원 처리 (전체 명단에서 삭제)"
+                      >
+                        <UserMinus className="w-3.5 h-3.5" />
+                        퇴원(삭제)
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
 
-            <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                엑셀 붙여넣기로 신규 등록 및 담당·반 일괄 배정하기
-              </h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                엑셀에서 <strong>[학생명 / 학년 / 담당선생님 / 반]</strong> 열을 복사(Ctrl+C)해서 붙여넣으세요. (예: <code>손아윤 / 중1 / 박수민T / 월수금3</code>)
-              </p>
-              <textarea
-                rows={4}
-                placeholder={`손아윤\t중1\t박수민T\t월수금3\n박서안\t초2\t최유민T\t화목3`}
-                value={assignPasteText}
-                onChange={(e) => setAssignPasteText(e.target.value)}
-                className="w-full p-3 border border-slate-300 rounded-lg text-xs font-mono bg-slate-50"
-              />
-              <button
-                type="button"
-                onClick={handleBulkAssignPaste}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-lg text-xs"
-              >
-                붙여넣은 명단 일괄 적용하기
-              </button>
-            </div>
+            {/* 엑셀 일괄 배정 (원장 전용) */}
+            {isDirector && (
+              <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                  엑셀 붙여넣기로 신규 등록 및 담당·반 일괄 배정하기
+                </h3>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  엑셀에서 <strong>[학생명 / 학년 / 담당선생님 / 반]</strong> 열을 복사(Ctrl+C)해서 붙여넣으세요. (예: <code>손아윤 / 중1 / 박수민T / 월수금3</code>)
+                </p>
+                <textarea
+                  rows={4}
+                  placeholder={`손아윤\t중1\t박수민T\t월수금3\n박서안\t초2\t최유민T\t화목3`}
+                  value={assignPasteText}
+                  onChange={(e) => setAssignPasteText(e.target.value)}
+                  className="w-full p-3 border border-slate-300 rounded-lg text-xs font-mono bg-slate-50"
+                />
+                <button
+                  type="button"
+                  onClick={handleBulkAssignPaste}
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-lg text-xs"
+                >
+                  붙여넣은 명단 일괄 적용하기
+                </button>
+              </div>
+            )}
           </div>
         )}
       </main>
