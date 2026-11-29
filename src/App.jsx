@@ -182,6 +182,7 @@ export default function App() {
   const [makeupEdits, setMakeupEdits] = useState({});
   const [makeupTeacherFilter, setMakeupTeacherFilter] = useState('전체');
   const [showCompletedMakeups, setShowCompletedMakeups] = useState(false);
+  const [selectedMakeup, setSelectedMakeup] = useState(null);
 
   // 교재 등록 상태
   const [newStudentName, setNewStudentName] = useState('');
@@ -320,7 +321,6 @@ export default function App() {
       snapshot.forEach((docSnap) => {
         list.push({ id: docSnap.id, ...docSnap.data() });
       });
-      // 채팅방처럼 시간순(오래된 글 위 -> 최신 글 아래) 정렬
       list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       setNotices(list);
     }, () => {});
@@ -387,7 +387,7 @@ export default function App() {
 
     const newId = `notice_${Date.now()}`;
     await setDoc(doc(db, NOTICES_COLLECTION, newId), {
-      category: noticeCategory, // 'pinned' | 'weekly' | 'normal'
+      category: noticeCategory,
       isPinned: noticeCategory === 'pinned',
       content: trimmed,
       author: currentUser,
@@ -474,6 +474,7 @@ export default function App() {
       makeupContent: draft.makeupContent.trim(),
       updatedAt: Date.now()
     });
+    setSelectedMakeup(null);
     showToast(`${item.studentName} 학생 보강 일정이 저장되었습니다.`);
   };
 
@@ -486,6 +487,9 @@ export default function App() {
       status: 'completed',
       completedAt: Date.now()
     });
+    if (selectedMakeup?.id === item.id) {
+      setSelectedMakeup(null);
+    }
     showToast(`${item.studentName} 학생 보강이 완료 처리되어 목록에서 정리되었습니다.`);
   };
 
@@ -499,6 +503,9 @@ export default function App() {
   const handleDeleteMakeup = async (id) => {
     if (!window.confirm('이 결석·보강 기록을 완전히 삭제하시겠습니까?')) return;
     await deleteDoc(doc(db, MAKEUPS_COLLECTION, id));
+    if (selectedMakeup?.id === id) {
+      setSelectedMakeup(null);
+    }
     showToast('삭제되었습니다.');
   };
 
@@ -1626,7 +1633,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         </div>
 
-        {/* 상단 탭 바: 공지사항이 맨 앞(첫 화면), 결석·보강 추가 */}
+        {/* 상단 탭 바 */}
         <div className="max-w-5xl mx-auto px-4 flex border-t border-slate-100 overflow-x-auto">
           <button
             onClick={() => setActiveTab('notices')}
@@ -1718,7 +1725,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
         {/* ================= 0-1. 공지사항 채팅방 탭 (로그인 첫 페이지) ================= */}
         {activeTab === 'notices' && (
           <div className="space-y-4">
-            {/* 상단 고정 공지 영역 (계속 알고 있어야 하는 공지) */}
             {pinnedNotices.length > 0 && (
               <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-2xs space-y-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
@@ -1749,7 +1755,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </div>
             )}
 
-            {/* 채팅방 헤더 & 필터 */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
               <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -1774,7 +1779,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 </div>
               </div>
 
-              {/* 채팅 말풍선 피드 */}
               <div className="p-4 bg-[#e9eef5] min-h-[340px] max-h-[520px] overflow-y-auto space-y-3.5">
                 {filteredNotices.length === 0 ? (
                   <div className="text-center py-16 text-slate-500 text-sm">
@@ -1851,7 +1855,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 )}
               </div>
 
-              {/* 원장 전용 채팅방 하단 입력창 */}
               {isDirector ? (
                 <form onSubmit={handleSendNotice} className="p-3 bg-white border-t border-slate-200 space-y-2.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -1923,10 +1926,10 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 0-2. 결석 · 보강 확인 탭 ================= */}
+        {/* ================= 0-2. 결석 · 보강 확인 탭 (가로 3열 미니 카드 + 클릭 시 상세 팝업) ================= */}
         {activeTab === 'makeups' && (
           <div className="space-y-6">
-            {/* 결석 학생 등록 및 보강 일정 입력 폼 */}
+            {/* 결석 학생 등록 폼 */}
             <form onSubmit={handleAddAbsenceMakeup} className="bg-white p-5 rounded-2xl border border-rose-200 shadow-2xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base">
@@ -1934,11 +1937,10 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                   결석 학생 체크 & 보강 일정 잡기
                 </h2>
                 <span className="text-xs text-slate-500">
-                  결석생만 먼저 등록한 뒤 아래 목록에서 보강 일정을 나중에 채워도 됩니다
+                  결석생만 먼저 등록한 뒤 아래 카드를 눌러 보강 일정을 나중에 채워도 됩니다
                 </span>
               </div>
 
-              {/* 1단계: 결석생 선택 */}
               <div className="p-3.5 bg-rose-50/50 rounded-xl border border-rose-200/80 space-y-2.5">
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                   <span className="text-[11px] font-bold text-slate-500 mr-1 whitespace-nowrap">학년:</span>
@@ -2004,7 +2006,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 </div>
               </div>
 
-              {/* 2단계: 보강 일정 (시간, 선생님, 보강 내용) */}
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">보강 일시 (날짜·시간)</label>
@@ -2050,7 +2051,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </button>
             </form>
 
-            {/* 보강 대기/예정 목록 (보강 완료 시 체크해서 없애는 영역) */}
+            {/* 보강 필요 / 예정 미니 카드 그리드 (가로 3개씩) */}
             <div className="space-y-3">
               <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 overflow-x-auto">
@@ -2086,6 +2087,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
                   보강 필요 / 예정 학생 ({pendingMakeups.length}명)
                 </h3>
+                <span className="text-[11px] text-slate-400">카드를 클릭하면 상세 내용 확인 및 일정 입력</span>
               </div>
 
               {pendingMakeups.length === 0 ? (
@@ -2093,102 +2095,56 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                   현재 보강이 필요한 결석생이 없습니다.
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   {pendingMakeups.map(item => {
-                    const draft = getMakeupDraftFields(item);
-                    const hasSchedule = Boolean(draft.makeupDateTime.trim());
+                    const hasSchedule = Boolean((item.makeupDateTime || '').trim());
                     return (
                       <div
                         key={item.id}
-                        className={`bg-white p-4 rounded-2xl border transition-all space-y-3 shadow-2xs ${
-                          hasSchedule ? 'border-indigo-200' : 'border-rose-300 bg-rose-50/20'
+                        onClick={() => setSelectedMakeup(item)}
+                        className={`bg-white p-3.5 rounded-xl border cursor-pointer transition-all hover:shadow-md flex flex-col justify-between gap-2 ${
+                          hasSchedule
+                            ? 'border-indigo-200 hover:border-indigo-400'
+                            : 'border-rose-300 bg-rose-50/25 hover:border-rose-400'
                         }`}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-extrabold text-base text-slate-900">{item.studentName}</span>
-                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-extrabold text-base text-slate-900 truncate">{item.studentName}</span>
+                            <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
                               {item.grade}
                             </span>
-                            <span className="text-xs font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-800">
-                              결석일: {item.absenceDate}
-                            </span>
-                            {item.absenceReason && (
-                              <span className="text-xs text-slate-500">({item.absenceReason})</span>
-                            )}
-                            {!hasSchedule && (
-                              <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
-                                일정 미정
-                              </span>
-                            )}
                           </div>
 
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleCompleteMakeup(item)}
-                              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-2xs"
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                              보강 완료 (목록에서 없애기)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteMakeup(item.id)}
-                              className="p-1.5 text-slate-400 hover:text-red-500"
-                              title="삭제"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCompleteMakeup(item);
+                            }}
+                            title="보강 완료 처리 (목록에서 없애기)"
+                            className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 text-[11px] font-bold flex items-center gap-1 shrink-0 transition-colors"
+                          >
+                            <Check className="w-3 h-3" />
+                            완료
+                          </button>
                         </div>
 
-                        {/* 보강 시간 · 선생님 · 보강 내용 인라인 수정 및 저장 */}
-                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                          <div className="sm:col-span-3">
-                            <label className="block text-[10px] font-bold text-slate-400 mb-0.5">보강 시간</label>
-                            <input
-                              type="text"
-                              placeholder="예: 12/4(금) 5시"
-                              value={draft.makeupDateTime}
-                              onChange={(e) => handleMakeupFieldChange(item.id, item, 'makeupDateTime', e.target.value)}
-                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
-                            />
+                        <div className="space-y-1 text-xs">
+                          <div className="text-rose-700 font-semibold truncate">
+                            결석: {item.absenceDate ? item.absenceDate.slice(5) : ''}
+                            {item.absenceReason ? ` (${item.absenceReason})` : ''}
                           </div>
 
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] font-bold text-slate-400 mb-0.5">보강 선생님</label>
-                            <select
-                              value={draft.makeupTeacher}
-                              onChange={(e) => handleMakeupFieldChange(item.id, item, 'makeupTeacher', e.target.value)}
-                              className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
-                            >
-                              {STAFF_LIST.map(t => (
-                                <option key={t} value={t}>{t}</option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="sm:col-span-5">
-                            <label className="block text-[10px] font-bold text-slate-400 mb-0.5">보강 내용</label>
-                            <input
-                              type="text"
-                              placeholder="보강할 교재/단원 내용 입력"
-                              value={draft.makeupContent}
-                              onChange={(e) => handleMakeupFieldChange(item.id, item, 'makeupContent', e.target.value)}
-                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
-                            />
-                          </div>
-
-                          <div className="sm:col-span-2 sm:pt-4">
-                            <button
-                              type="button"
-                              onClick={() => handleSaveMakeupSchedule(item)}
-                              className="w-full py-1.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
-                            >
-                              일정 저장
-                            </button>
-                          </div>
+                          {hasSchedule ? (
+                            <div className="text-indigo-700 font-bold truncate">
+                              보강: {item.makeupDateTime} · {item.makeupTeacher || '원장'}
+                            </div>
+                          ) : (
+                            <div className="inline-block text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                              일정 미정 · 클릭해 입력
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -3616,6 +3572,112 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
       </main>
+
+      {/* 결석·보강 상세 모달 (카드 클릭 시 보강 시간·선생님·내용 확인 및 수정/완료) */}
+      {selectedMakeup && (() => {
+        const draft = getMakeupDraftFields(selectedMakeup);
+        return (
+          <div
+            className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+            onClick={() => setSelectedMakeup(null)}
+          >
+            <div
+              className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-lg font-extrabold text-slate-900">{selectedMakeup.studentName}</h3>
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                    {selectedMakeup.grade}
+                  </span>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-800">
+                    결석일: {selectedMakeup.absenceDate}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMakeup(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {selectedMakeup.absenceReason && (
+                <div className="px-3 py-2 rounded-xl bg-rose-50/70 border border-rose-200 text-xs text-rose-900">
+                  <strong>결석 사유:</strong> {selectedMakeup.absenceReason}
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">보강 시간 (날짜 · 시간)</label>
+                  <input
+                    type="text"
+                    placeholder="예: 12/4(금) 5시"
+                    value={draft.makeupDateTime}
+                    onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupDateTime', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">보강 담당 선생님</label>
+                  <select
+                    value={draft.makeupTeacher}
+                    onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupTeacher', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold bg-white"
+                  >
+                    {STAFF_LIST.map(t => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">보강 내용</label>
+                  <textarea
+                    rows={3}
+                    placeholder="보강할 교재, 단원, 테스트 등 상세 내용 입력"
+                    value={draft.makeupContent}
+                    onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupContent', e.target.value)}
+                    className="w-full p-3 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSaveMakeupSchedule(selectedMakeup)}
+                    className="py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold"
+                  >
+                    일정 저장하기
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCompleteMakeup(selectedMakeup)}
+                    className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    보강 완료 (없애기)
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteMakeup(selectedMakeup.id)}
+                  className="w-full py-2 text-xs font-semibold text-red-500 hover:bg-red-50 rounded-lg"
+                >
+                  기록 영구 삭제
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 원장 전용 비밀번호 변경 모달 */}
       {isDirector && showPinModal && (
