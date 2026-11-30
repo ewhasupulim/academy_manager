@@ -218,6 +218,7 @@ export default function App() {
 
   const [reportMonth, setReportMonth] = useState(getCurrentMonthStr());
   const [reportTeacherFilter, setReportTeacherFilter] = useState('전체');
+  const [reportSentFilter, setReportSentFilter] = useState('전체');
   const [editedMessages, setEditedMessages] = useState({});
 
   const [assignTeacherFilter, setAssignTeacherFilter] = useState('전체');
@@ -1027,7 +1028,8 @@ export default function App() {
     setCollapsedLogClasses(next);
   };
 
-  const monthlyReportList = useMemo(() => {
+  // 월말 보고서 기본 대상 목록 (교사/학년/검색어 필터 반영)
+  const baseMonthlyReportList = useMemo(() => {
     const monthLogs = dailyLogs.filter(l => (l.date || '').startsWith(reportMonth));
     const logsByStudent = new Map();
     monthLogs.forEach(l => {
@@ -1059,12 +1061,27 @@ export default function App() {
         const attitudeLines = stuLogs.filter(l => l.attitude).map(l => `• ${l.date.slice(5).replace('-', '/')}: ${l.attitude}`).join('\n');
         const autoMessage = `[이화수풀림수학학원 ${monthNum}월 학습 안내]\n안녕하세요, ${stu.studentName} 학생 학부모님. ${monthNum}월 한 달간 학습 현황을 안내해 드립니다.\n\n■ 사용 교재\n• 진행 중: ${usingBooks.length > 0 ? usingBooks.join(', ') : '교재 확인 중'}\n${completedBooks.length > 0 ? `• 학습 완료: ${completedBooks.join(', ')}\n` : ''}\n■ ${monthNum}월 수업 진도\n${progressLines || '• 수업 진도 기록을 입력해 주세요.'}\n\n■ 수업 태도 및 특이사항\n${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}\n\n궁금하신 점은 언제든 편하게 연락 주세요. 감사합니다.`;
         return {
-          ...stu, draftId, logs: stuLogs, usingBooks, completedBooks,
-          defaultMessage: savedDraft?.message || autoMessage, isSaved: Boolean(savedDraft?.message)
+          ...stu,
+          draftId,
+          logs: stuLogs,
+          usingBooks,
+          completedBooks,
+          defaultMessage: savedDraft?.message || autoMessage,
+          isSaved: Boolean(savedDraft?.message),
+          isSent: Boolean(savedDraft?.isSent)
         };
       })
       .sort((a, b) => (b.logs.length > 0 ? 1 : 0) - (a.logs.length > 0 ? 1 : 0) || a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName));
   }, [allRosterStudents, dailyLogs, reportMonth, gradeFilter, searchQuery, reportTeacherFilter, monthlyDrafts]);
+
+  const monthlyReportList = useMemo(() => {
+    if (reportSentFilter === '미발송') return baseMonthlyReportList.filter(s => !s.isSent);
+    if (reportSentFilter === '발송완료') return baseMonthlyReportList.filter(s => s.isSent);
+    return baseMonthlyReportList;
+  }, [baseMonthlyReportList, reportSentFilter]);
+
+  const sentReportCount = useMemo(() => baseMonthlyReportList.filter(s => s.isSent).length, [baseMonthlyReportList]);
+  const unsentReportCount = baseMonthlyReportList.length - sentReportCount;
 
   const filteredAssignStudents = useMemo(() => allRosterStudents.filter(stu => {
     if (gradeFilter !== '전체' && stu.grade !== gradeFilter) return false;
@@ -1076,10 +1093,34 @@ export default function App() {
 
   const handleSaveMonthlyDraft = async (item, text) => {
     await setDoc(doc(db, REPORTS_COLLECTION, item.draftId), {
-      month: reportMonth, studentName: item.studentName, grade: item.grade,
-      message: text, updatedBy: currentUser, updatedAt: Date.now()
-    });
+      month: reportMonth,
+      studentName: item.studentName,
+      grade: item.grade,
+      message: text,
+      isSent: item.isSent,
+      updatedBy: currentUser,
+      updatedAt: Date.now()
+    }, { merge: true });
     showToast(`${item.studentName} 학생 ${reportMonth.split('-')[1]}월 보고서가 저장되었습니다.`);
+  };
+
+  const handleToggleReportSent = async (item, currentText) => {
+    const nextSent = !item.isSent;
+    await setDoc(doc(db, REPORTS_COLLECTION, item.draftId), {
+      month: reportMonth,
+      studentName: item.studentName,
+      grade: item.grade,
+      message: currentText,
+      isSent: nextSent,
+      sentAt: nextSent ? Date.now() : null,
+      updatedBy: currentUser,
+      updatedAt: Date.now()
+    }, { merge: true });
+    showToast(
+      nextSent
+        ? `${item.studentName} 학생 보고서 발송완료 체크되었습니다.`
+        : `${item.studentName} 학생 발송완료 체크가 해제되었습니다.`
+    );
   };
 
   const pinnedNotices = useMemo(() => notices.filter(n => n.isPinned), [notices]);
@@ -1164,7 +1205,6 @@ export default function App() {
     );
   }
 
-  // 교재 수납 5열 컴팩트 카드
   const renderRecordCard = (item) => {
     const isPaid = item.paymentStatus === 'paid';
     return (
@@ -2093,7 +2133,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 5. 월말 보고서 (한 줄에 3개 박스) ================= */}
+        {/* ================= 5. 월말 보고서 (한 줄에 3개 박스 + 이름 옆 발송완료 체크박스) ================= */}
         {activeTab === 'report' && (
           <div className="space-y-4">
             <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
@@ -2107,17 +2147,46 @@ export default function App() {
                   <input type="month" value={reportMonth} onChange={(e) => setReportMonth(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-bold bg-white" />
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="relative">
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center">
+                <div className="relative lg:col-span-4">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input type="text" placeholder="학생 이름 검색..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs" />
                 </div>
-                <div className="flex items-center gap-1 overflow-x-auto">
+
+                <div className="flex items-center gap-1 overflow-x-auto lg:col-span-5">
                   {['전체', ...STAFF_LIST, '미배정'].map(t => (
                     <button key={t} type="button" onClick={() => setReportTeacherFilter(t)} className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${reportTeacherFilter === t ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{t}</button>
                   ))}
                 </div>
+
+                {/* 발송완료 상태별 필터 */}
+                <div className="flex items-center gap-1 lg:col-span-3 lg:justify-end">
+                  {[
+                    { key: '전체', label: `전체 (${baseMonthlyReportList.length})` },
+                    { key: '미발송', label: `미발송 (${unsentReportCount})` },
+                    { key: '발송완료', label: `발송완료 (${sentReportCount})` }
+                  ].map(item => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setReportSentFilter(item.key)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap border transition-colors ${
+                        reportSentFilter === item.key
+                          ? item.key === '발송완료'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : item.key === '미발송'
+                              ? 'bg-orange-500 text-white border-orange-500'
+                              : 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
               </div>
+
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {grades.map(g => (
                   <button key={g} type="button" onClick={() => setGradeFilter(g)} className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${gradeFilter === g ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>{g}</button>
@@ -2126,17 +2195,42 @@ export default function App() {
             </div>
 
             {monthlyReportList.length === 0 ? (
-              <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">해당 조건에 맞는 담당 학생이 없습니다.</div>
+              <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">해당 조건에 맞는 학생 보고서가 없습니다.</div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {monthlyReportList.map(stu => {
                   const currentText = editedMessages[stu.draftId] !== undefined ? editedMessages[stu.draftId] : stu.defaultMessage;
                   return (
-                    <div key={stu.draftId} className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs flex flex-col justify-between gap-2.5">
+                    <div
+                      key={stu.draftId}
+                      className={`p-3.5 rounded-2xl border shadow-2xs flex flex-col justify-between gap-2.5 transition-colors ${
+                        stu.isSent
+                          ? 'bg-emerald-50/35 border-emerald-300'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
                       <div className="space-y-2.5">
                         <div className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-100">
                           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                             <span className="font-extrabold text-sm text-slate-900 truncate">{stu.studentName}</span>
+
+                            {/* 이름 옆 발송완료 체크박스 */}
+                            <label
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border cursor-pointer select-none transition-colors shrink-0 ${
+                                stu.isSent
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-slate-50 text-slate-600 border-slate-300 hover:border-emerald-500 hover:text-emerald-700'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={stu.isSent}
+                                onChange={() => handleToggleReportSent(stu, currentText)}
+                                className="w-3.5 h-3.5 rounded accent-emerald-600 cursor-pointer"
+                              />
+                              <span>발송완료</span>
+                            </label>
+
                             <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{stu.grade}</span>
                             {stu.assignedTeacher && <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">{stu.assignedTeacher}</span>}
                             <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${stu.logs.length > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-400'}`}>일지 {stu.logs.length}회</span>
