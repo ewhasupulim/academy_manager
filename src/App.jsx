@@ -9,7 +9,8 @@ import {
   Users, FileSpreadsheet, Trash2, X, Check, RefreshCw, CheckSquare,
   ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
   KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
-  Megaphone, Pin, Send, UserX, MessageSquare, CornerDownRight, Square
+  Megaphone, Pin, Send, UserX, MessageSquare, CornerDownRight, Square,
+  CalendarDays, Printer, Wand2
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -31,9 +32,28 @@ const STUDENT_TEACHER_COLLECTION = 'academy_student_teachers_v1';
 const NOTICES_COLLECTION = 'academy_notices_v1';
 const STAFF_CHAT_COLLECTION = 'academy_staff_chat_v1';
 const MAKEUPS_COLLECTION = 'academy_makeups_v1';
+const TIMETABLE_COLLECTION = 'academy_timetables_v1';
 const SETTINGS_DOC = doc(db, 'academy_settings', 'auth_v1');
 
 const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
+
+const WEEKDAYS = [
+  { key: 'MON', label: 'MON', ko: '월' },
+  { key: 'TUE', label: 'TUE', ko: '화' },
+  { key: 'WED', label: 'WED', ko: '수' },
+  { key: 'THU', label: 'THU', ko: '목' },
+  { key: 'FRI', label: 'FRI', ko: '금' },
+  { key: 'SAT', label: 'SAT', ko: '토' }
+];
+
+const BLOCK_COLORS = [
+  { key: 'pink', label: '분홍', bg: 'bg-rose-200/90', text: 'text-slate-900', border: 'border-rose-300', dot: 'bg-rose-400' },
+  { key: 'green', label: '연두', bg: 'bg-emerald-200/80', text: 'text-slate-900', border: 'border-emerald-300', dot: 'bg-emerald-500' },
+  { key: 'yellow', label: '연노랑', bg: 'bg-amber-100', text: 'text-slate-900', border: 'border-amber-300', dot: 'bg-amber-400' },
+  { key: 'blue', label: '하늘', bg: 'bg-sky-200/90', text: 'text-slate-900', border: 'border-sky-300', dot: 'bg-sky-500' },
+  { key: 'gold', label: '진노랑', bg: 'bg-yellow-300/90', text: 'text-slate-900', border: 'border-yellow-400', dot: 'bg-yellow-500' },
+  { key: 'purple', label: '연보라', bg: 'bg-purple-200/80', text: 'text-slate-900', border: 'border-purple-300', dot: 'bg-purple-500' }
+];
 
 const INITIAL_RAW_DATA = `김윤지\t중1\t\t
 손아윤\t중1\t리피트개념1-1\t풍산자유형라이트1-1
@@ -129,21 +149,24 @@ const formatNoticeTime = (ts) => {
 };
 
 const buildBillingMessageText = (items) => {
-  const bookLines = items
-    .map((it) => `${it.bookTitle} ${Number(it.price) || 0}`)
-    .join('\n');
+  const bookLines = items.map((it) => `${it.bookTitle} ${Number(it.price) || 0}`).join('\n');
   const totalAmount = items.reduce((sum, it) => sum + (Number(it.price) || 0), 0);
+  return `교재비안내\n\n${bookLines}\nㅡㅡㅡㅡㅡㅡㅡㅡㅡㅡㅡㅡ\n${totalAmount.toLocaleString()}\n\n우리1002 544 722853 임채희 \n\n- 입금은 학생이름 +학년 으로 해주세요.\nex)홍길동6`;
+};
 
-  return `교재비안내
-
-${bookLines}
-ㅡㅡㅡㅡㅡㅡㅡㅡㅡㅡㅡㅡ
-${totalAmount.toLocaleString()}
-
-우리1002 544 722853 임채희 
-
-- 입금은 학생이름 +학년 으로 해주세요.
-ex)홍길동6`;
+const parseTimeRangeMinutes = (timeStr) => {
+  if (!timeStr) return null;
+  const m = timeStr.match(/(\d{1,2})(?::(\d{2}))?\s*[-~]\s*(\d{1,2})(?::(\d{2}))?/);
+  if (!m) return null;
+  let sh = parseInt(m[1], 10);
+  const sm = parseInt(m[2] || '0', 10);
+  let eh = parseInt(m[3], 10);
+  const em = parseInt(m[4] || '0', 10);
+  if (sh >= 1 && sh <= 8) sh += 12;
+  if (eh >= 1 && eh <= 10) eh += 12;
+  const startMin = sh * 60 + sm;
+  const endMin = Math.max(startMin + 40, eh * 60 + em);
+  return { startMin, endMin };
 };
 
 export default function App() {
@@ -165,6 +188,7 @@ export default function App() {
   const [notices, setNotices] = useState([]);
   const [staffChats, setStaffChats] = useState([]);
   const [makeups, setMakeups] = useState([]);
+  const [timetables, setTimetables] = useState({});
   const [loading, setLoading] = useState(true);
 
   const [activeTab, setActiveTab] = useState('notices');
@@ -184,9 +208,21 @@ export default function App() {
   const [chatText, setChatText] = useState('');
   const [openReplyId, setOpenReplyId] = useState(null);
   const [replyInputs, setReplyInputs] = useState({});
-
   const staffChatContainerRef = useRef(null);
 
+  // 시간표 탭 상태
+  const [ttTeacher, setTtTeacher] = useState('원장');
+  const [ttTitleEdit, setTtTitleEdit] = useState('');
+  const [ttShowSat, setTtShowSat] = useState(false);
+  const [showBlockModal, setShowBlockModal] = useState(false);
+  const [editingBlockId, setEditingBlockId] = useState(null);
+  const [blockDays, setBlockDays] = useState(['MON', 'WED', 'FRI']);
+  const [blockTimeStr, setBlockTimeStr] = useState('3:00-4:20');
+  const [blockLabel, setBlockLabel] = useState('');
+  const [blockColor, setBlockColor] = useState('pink');
+  const [blockStudentsText, setBlockStudentsText] = useState('');
+
+  // 결석·보강 탭 상태
   const [absDate, setAbsDate] = useState(getTodayStr());
   const [absGrade, setAbsGrade] = useState('전체');
   const [absStudentName, setAbsStudentName] = useState('');
@@ -199,21 +235,23 @@ export default function App() {
   const [showCompletedMakeups, setShowCompletedMakeups] = useState(false);
   const [selectedMakeup, setSelectedMakeup] = useState(null);
 
+  // 교재 등록 상태
   const [newStudentName, setNewStudentName] = useState('');
   const [newGrade, setNewGrade] = useState('초5');
   const [newBookTitle, setNewBookTitle] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [pasteText, setPasteText] = useState('');
 
+  // 신규 학생 등록 상태
   const [regStudentName, setRegStudentName] = useState('');
   const [regStudentGrade, setRegStudentGrade] = useState('초5');
   const [regStudentTeacher, setRegStudentTeacher] = useState('');
   const [regStudentClass, setRegStudentClass] = useState('');
 
+  // 일일 수업일지 상태
   const [logEntryMode, setLogEntryMode] = useState('batch');
   const [showLogInputForm, setShowLogInputForm] = useState(true);
   const [collapsedLogClasses, setCollapsedLogClasses] = useState({});
-
   const [logDate, setLogDate] = useState(getTodayStr());
   const [logTeacher, setLogTeacher] = useState('원장');
   const [logClassTime, setLogClassTime] = useState('');
@@ -266,6 +304,7 @@ export default function App() {
     if (currentUser) {
       setLogTeacher(currentUser);
       setAbsMakeupTeacher(currentUser);
+      setTtTeacher(currentUser);
       setRegStudentTeacher(currentUser === '원장' ? '' : currentUser);
       setActiveTab('notices');
       if (currentUser === '원장') {
@@ -333,6 +372,12 @@ export default function App() {
       setMakeups(list);
     }, () => {});
 
+    const unsubTimetables = onSnapshot(collection(db, TIMETABLE_COLLECTION), (snapshot) => {
+      const map = {};
+      snapshot.forEach((docSnap) => { map[docSnap.id] = docSnap.data(); });
+      setTimetables(map);
+    }, () => {});
+
     return () => {
       unsubBooks();
       unsubLogs();
@@ -341,16 +386,40 @@ export default function App() {
       unsubNotices();
       unsubStaffChats();
       unsubMakeups();
+      unsubTimetables();
     };
   }, []);
 
-  // 실시간 전달방 스크롤을 항상 가장 마지막 채팅 위치로 이동
   useEffect(() => {
-    if (activeTab === 'notices' && staffChatContainerRef.current) {
-      const el = staffChatContainerRef.current;
-      el.scrollTop = el.scrollHeight;
+    if (activeTab === 'notices' && !loading && currentUser) {
+      const scrollToBottom = () => {
+        if (staffChatContainerRef.current) {
+          staffChatContainerRef.current.scrollTop = staffChatContainerRef.current.scrollHeight;
+        }
+      };
+      scrollToBottom();
+      const rafId = requestAnimationFrame(scrollToBottom);
+      const timerId = setTimeout(scrollToBottom, 120);
+      return () => {
+        cancelAnimationFrame(rafId);
+        clearTimeout(timerId);
+      };
     }
   }, [staffChats, activeTab, currentUser, loading]);
+
+  const defaultTimetableTitle = useMemo(() => {
+    const yy = String(new Date().getFullYear()).slice(2);
+    const mm = new Date().getMonth() + 1;
+    return `${yy}년 ${mm}월 (${ttTeacher})`;
+  }, [ttTeacher]);
+
+  const currentTimetableDoc = useMemo(() => {
+    return timetables[ttTeacher] || { title: defaultTimetableTitle, blocks: [] };
+  }, [timetables, ttTeacher, defaultTimetableTitle]);
+
+  useEffect(() => {
+    setTtTitleEdit(currentTimetableDoc.title || defaultTimetableTitle);
+  }, [ttTeacher, currentTimetableDoc.title, defaultTimetableTitle]);
 
   const handleLogin = (e) => {
     e.preventDefault();
@@ -383,6 +452,146 @@ export default function App() {
     showToast('비밀번호가 변경되었습니다.');
   };
 
+  // --- 시간표 관리 핸들러 ---
+  const handleSaveTimetableTitle = async () => {
+    if (!isDirector) return;
+    await setDoc(doc(db, TIMETABLE_COLLECTION, ttTeacher), {
+      title: ttTitleEdit.trim() || defaultTimetableTitle,
+      blocks: currentTimetableDoc.blocks || [],
+      updatedAt: Date.now()
+    }, { merge: true });
+    showToast(`${ttTeacher} 시간표 제목이 저장되었습니다.`);
+  };
+
+  const openNewBlockModal = (dayKey = 'MON') => {
+    if (!isDirector) return;
+    setEditingBlockId(null);
+    setBlockDays([dayKey]);
+    setBlockTimeStr('3:00-4:20');
+    setBlockLabel('');
+    setBlockColor('pink');
+    setBlockStudentsText('');
+    setShowBlockModal(true);
+  };
+
+  const openEditBlockModal = (block) => {
+    if (!isDirector) return;
+    setEditingBlockId(block.id);
+    setBlockDays(block.days && block.days.length > 0 ? block.days : [block.day || 'MON']);
+    setBlockTimeStr(block.timeStr || '');
+    setBlockLabel(block.label || '');
+    setBlockColor(block.color || 'pink');
+    setBlockStudentsText(block.studentsText || '');
+    setShowBlockModal(true);
+  };
+
+  const handleSaveTimetableBlock = async (e) => {
+    e.preventDefault();
+    if (!isDirector) return;
+    if (blockDays.length === 0) {
+      alert('최소 1개 이상의 요일을 선택해 주세요.');
+      return;
+    }
+
+    const existingBlocks = currentTimetableDoc.blocks || [];
+    const newBlockObj = {
+      id: editingBlockId || `blk_${Date.now()}`,
+      days: blockDays,
+      timeStr: blockTimeStr.trim(),
+      label: blockLabel.trim(),
+      color: blockColor,
+      studentsText: blockStudentsText.trim()
+    };
+
+    const nextBlocks = editingBlockId
+      ? existingBlocks.map(b => (b.id === editingBlockId ? newBlockObj : b))
+      : [...existingBlocks, newBlockObj];
+
+    await setDoc(doc(db, TIMETABLE_COLLECTION, ttTeacher), {
+      title: ttTitleEdit.trim() || defaultTimetableTitle,
+      blocks: nextBlocks,
+      updatedAt: Date.now()
+    }, { merge: true });
+
+    setShowBlockModal(false);
+    showToast(editingBlockId ? '시간표 블록이 수정되었습니다.' : '새 수업 블록이 추가되었습니다.');
+  };
+
+  const handleDeleteTimetableBlock = async (blockId) => {
+    if (!isDirector) return;
+    if (!window.confirm('이 수업 블록을 시간표에서 삭제하시겠습니까?')) return;
+    const nextBlocks = (currentTimetableDoc.blocks || []).filter(b => b.id !== blockId);
+    await setDoc(doc(db, TIMETABLE_COLLECTION, ttTeacher), {
+      title: ttTitleEdit.trim() || defaultTimetableTitle,
+      blocks: nextBlocks,
+      updatedAt: Date.now()
+    }, { merge: true });
+    setShowBlockModal(false);
+    showToast('수업 블록이 삭제되었습니다.');
+  };
+
+  const handleSyncTimetableFromRoster = async () => {
+    if (!isDirector) return;
+    const teacherStudents = allRosterStudents.filter(s => s.assignedTeacher === ttTeacher && s.classTime);
+    if (teacherStudents.length === 0) {
+      alert(`${ttTeacher} 담당으로 반(예: 월수금3)이 배정된 학생이 없습니다.\n[학생 등록·배정] 탭에서 먼저 반을 입력해 주세요.`);
+      return;
+    }
+    if ((currentTimetableDoc.blocks || []).length > 0) {
+      if (!window.confirm(`현재 ${ttTeacher} 시간표 블록을 배정 명단 기준으로 새로 채우시겠습니까?`)) return;
+    }
+
+    const classGroups = new Map();
+    teacherStudents.forEach(stu => {
+      if (!classGroups.has(stu.classTime)) classGroups.set(stu.classTime, []);
+      classGroups.get(stu.classTime).push(stu);
+    });
+
+    const colorKeys = ['pink', 'green', 'yellow', 'blue', 'gold', 'purple'];
+    const generatedBlocks = [];
+    let colorIdx = 0;
+
+    classGroups.forEach((stuList, className) => {
+      const days = [];
+      if (className.includes('월')) days.push('MON');
+      if (className.includes('화')) days.push('TUE');
+      if (className.includes('수')) days.push('WED');
+      if (className.includes('목')) days.push('THU');
+      if (className.includes('금')) days.push('FRI');
+      if (className.includes('토')) days.push('SAT');
+      if (days.length === 0) days.push('MON');
+
+      const timeMatch = className.match(/(\d{1,2}(?::\d{2})?(?:\s*[-~]\s*\d{1,2}(?::\d{2})?)?)/);
+      const timeStr = timeMatch ? (timeMatch[1].includes('-') || timeMatch[1].includes('~') ? timeMatch[1] : `${timeMatch[1]}시`) : className;
+
+      const gradesInClass = Array.from(new Set(stuList.map(s => s.grade).filter(g => g && g !== '미지정')));
+      const label = gradesInClass.length === 1 ? gradesInClass[0] : '';
+
+      const formattedNames = stuList
+        .map(s => (gradesInClass.length > 1 && s.grade ? `${s.studentName}(${s.grade.replace(/[^0-9]/g, '')})` : s.studentName))
+        .join(', ');
+
+      generatedBlocks.push({
+        id: `auto_${Date.now()}_${colorIdx}`,
+        days,
+        timeStr,
+        label,
+        color: colorKeys[colorIdx % colorKeys.length],
+        studentsText: formattedNames
+      });
+      colorIdx++;
+    });
+
+    await setDoc(doc(db, TIMETABLE_COLLECTION, ttTeacher), {
+      title: ttTitleEdit.trim() || defaultTimetableTitle,
+      blocks: generatedBlocks,
+      updatedAt: Date.now()
+    }, { merge: true });
+
+    showToast(`${ttTeacher} 담당 ${generatedBlocks.length}개 반 시간표를 자동으로 생성했습니다!`);
+  };
+
+  // --- 공지·소통방 핸들러 ---
   const handleSendNotice = async (e) => {
     e.preventDefault();
     if (!isDirector || !noticeText.trim()) return;
@@ -461,13 +670,11 @@ export default function App() {
     showToast('메시지가 삭제되었습니다.');
   };
 
+  // --- 결석·보강 핸들러 ---
   const handleAddAbsenceMakeup = async (e) => {
     e.preventDefault();
     const cleanName = absStudentName.trim();
-    if (!cleanName) {
-      alert('결석한 학생 이름을 선택하거나 입력해 주세요.');
-      return;
-    }
+    if (!cleanName) { alert('결석한 학생 이름을 선택하거나 입력해 주세요.'); return; }
     const matchedStu = allRosterStudents.find(
       s => s.studentName === cleanName && (absGrade === '전체' || s.grade === absGrade)
     );
@@ -781,13 +988,9 @@ export default function App() {
       const sameStudentSelected = records.filter(
         r => selectedIds.includes(r.id) && r.studentName === item.studentName && r.grade === item.grade && r.bookTitle
       );
-      if (sameStudentSelected.length > 1) {
-        targetItems = sameStudentSelected;
-      }
+      if (sameStudentSelected.length > 1) targetItems = sameStudentSelected;
     }
-
-    const msg = buildBillingMessageText(targetItems);
-    navigator.clipboard.writeText(msg);
+    navigator.clipboard.writeText(buildBillingMessageText(targetItems));
     showToast(
       targetItems.length > 1
         ? `${item.studentName} 학생 교재 ${targetItems.length}권 합산 청구 문자가 복사되었습니다.`
@@ -797,31 +1000,16 @@ export default function App() {
 
   const copySelectedBillingMessages = () => {
     const selectedItems = records.filter(r => selectedIds.includes(r.id) && r.bookTitle);
-    if (selectedItems.length === 0) {
-      alert('청구 문자를 복사할 교재를 먼저 체크해 주세요.');
-      return;
-    }
-
+    if (selectedItems.length === 0) { alert('청구 문자를 복사할 교재를 먼저 체크해 주세요.'); return; }
     const groupedByStudent = new Map();
     selectedItems.forEach((item) => {
       const key = `${item.studentName}_${item.grade}`;
       if (!groupedByStudent.has(key)) groupedByStudent.set(key, []);
       groupedByStudent.get(key).push(item);
     });
-
     const groups = Array.from(groupedByStudent.values());
-    const combinedText = groups
-      .map((studentItems) => buildBillingMessageText(studentItems))
-      .join('\n\n--------------------\n\n');
-
-    navigator.clipboard.writeText(combinedText);
-
-    if (groups.length === 1) {
-      const stuName = groups[0][0].studentName;
-      showToast(`${stuName} 학생 교재 ${groups[0].length}권 합산 청구 문자가 복사되었습니다.`);
-    } else {
-      showToast(`총 ${groups.length}명 (${selectedItems.length}권) 학생별 청구 문자가 복사되었습니다.`);
-    }
+    navigator.clipboard.writeText(groups.map(studentItems => buildBillingMessageText(studentItems)).join('\n\n--------------------\n\n'));
+    showToast(groups.length === 1 ? `${groups[0][0].studentName} 학생 교재 ${groups[0].length}권 합산 청구 문자가 복사되었습니다.` : `총 ${groups.length}명 (${selectedItems.length}권) 학생별 청구 문자가 복사되었습니다.`);
   };
 
   const makeDuplicateKey = (name, grade, book) =>
@@ -837,13 +1025,8 @@ export default function App() {
     );
     if (isDuplicate && !window.confirm(`${newStudentName.trim()}(${newGrade}) 학생에게 <${newBookTitle.trim()}> 교재가 이미 사용 중입니다. 추가 등록하시겠습니까?`)) return;
     await setDoc(doc(db, COLLECTION_NAME, `rec_${Date.now()}`), {
-      studentName: newStudentName.trim(),
-      grade: newGrade,
-      bookTitle: newBookTitle.trim(),
-      price: parseInt(newPrice, 10) || 15000,
-      paymentStatus: 'pending',
-      studyStatus: 'using',
-      createdAt: Date.now()
+      studentName: newStudentName.trim(), grade: newGrade, bookTitle: newBookTitle.trim(),
+      price: parseInt(newPrice, 10) || 15000, paymentStatus: 'pending', studyStatus: 'using', createdAt: Date.now()
     });
     setNewBookTitle('');
     showToast('새 교재가 주황색(입금대기)으로 등록되었습니다.');
@@ -919,20 +1102,13 @@ export default function App() {
   };
 
   const handleApplyCommonToBatch = () => {
-    if (!commonProgress.trim() && !commonHomework.trim()) {
-      alert('공통으로 채울 진도 또는 숙제를 먼저 입력해 주세요.');
-      return;
-    }
+    if (!commonProgress.trim() && !commonHomework.trim()) { alert('공통으로 채울 진도 또는 숙제를 먼저 입력해 주세요.'); return; }
     if (studentsInBatchClass.length === 0) return;
     setBatchEntries(prev => {
       const next = { ...prev };
       studentsInBatchClass.forEach(stu => {
         const cur = next[stu.key] || { progress: '', attitude: '', homework: '' };
-        next[stu.key] = {
-          ...cur,
-          progress: commonProgress.trim() || cur.progress,
-          homework: commonHomework.trim() || cur.homework
-        };
+        next[stu.key] = { ...cur, progress: commonProgress.trim() || cur.progress, homework: commonHomework.trim() || cur.homework };
       });
       return next;
     });
@@ -942,10 +1118,7 @@ export default function App() {
   const handleFillPreviousLog = (stu) => {
     const prevLog = dailyLogs.find(l => l.studentName === stu.studentName && l.grade === stu.grade);
     if (!prevLog) { showToast(`${stu.studentName} 학생의 이전 일지가 없습니다.`); return; }
-    setBatchEntries(prev => ({
-      ...prev,
-      [stu.key]: { progress: prevLog.progress || '', attitude: '', homework: prevLog.homework || '' }
-    }));
+    setBatchEntries(prev => ({ ...prev, [stu.key]: { progress: prevLog.progress || '', attitude: '', homework: prevLog.homework || '' } }));
     showToast(`${stu.studentName} 직전 수업(${prevLog.date}) 불러오기 완료`);
   };
 
@@ -973,8 +1146,7 @@ export default function App() {
       validItems.forEach(({ stu }) => delete next[stu.key]);
       return next;
     });
-    setCommonProgress('');
-    setCommonHomework('');
+    setCommonProgress(''); setCommonHomework('');
     showToast(`[${selectedBatchClass}] 반 ${validItems.length}명의 수업 일지가 저장되었습니다!`);
   };
 
@@ -1130,11 +1302,7 @@ export default function App() {
         const attitudeLines = stuLogs.filter(l => l.attitude).map(l => `• ${l.date.slice(5).replace('-', '/')}: ${l.attitude}`).join('\n');
         const autoMessage = `[이화수풀림수학학원 ${monthNum}월 학습 안내]\n안녕하세요, ${stu.studentName} 학생 학부모님. ${monthNum}월 한 달간 학습 현황을 안내해 드립니다.\n\n■ 사용 교재\n• 진행 중: ${usingBooks.length > 0 ? usingBooks.join(', ') : '교재 확인 중'}\n${completedBooks.length > 0 ? `• 학습 완료: ${completedBooks.join(', ')}\n` : ''}\n■ ${monthNum}월 수업 진도\n${progressLines || '• 수업 진도 기록을 입력해 주세요.'}\n\n■ 수업 태도 및 특이사항\n${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}\n\n궁금하신 점은 언제든 편하게 연락 주세요. 감사합니다.`;
         return {
-          ...stu,
-          draftId,
-          logs: stuLogs,
-          usingBooks,
-          completedBooks,
+          ...stu, draftId, logs: stuLogs, usingBooks, completedBooks,
           defaultMessage: savedDraft?.message || autoMessage,
           isSaved: Boolean(savedDraft?.message),
           isSent: Boolean(savedDraft?.isSent)
@@ -1162,13 +1330,8 @@ export default function App() {
 
   const handleSaveMonthlyDraft = async (item, text) => {
     await setDoc(doc(db, REPORTS_COLLECTION, item.draftId), {
-      month: reportMonth,
-      studentName: item.studentName,
-      grade: item.grade,
-      message: text,
-      isSent: item.isSent,
-      updatedBy: currentUser,
-      updatedAt: Date.now()
+      month: reportMonth, studentName: item.studentName, grade: item.grade,
+      message: text, isSent: item.isSent, updatedBy: currentUser, updatedAt: Date.now()
     }, { merge: true });
     showToast(`${item.studentName} 학생 ${reportMonth.split('-')[1]}월 보고서가 저장되었습니다.`);
   };
@@ -1176,20 +1339,11 @@ export default function App() {
   const handleToggleReportSent = async (item, currentText) => {
     const nextSent = !item.isSent;
     await setDoc(doc(db, REPORTS_COLLECTION, item.draftId), {
-      month: reportMonth,
-      studentName: item.studentName,
-      grade: item.grade,
-      message: currentText,
-      isSent: nextSent,
-      sentAt: nextSent ? Date.now() : null,
-      updatedBy: currentUser,
-      updatedAt: Date.now()
+      month: reportMonth, studentName: item.studentName, grade: item.grade,
+      message: currentText, isSent: nextSent, sentAt: nextSent ? Date.now() : null,
+      updatedBy: currentUser, updatedAt: Date.now()
     }, { merge: true });
-    showToast(
-      nextSent
-        ? `${item.studentName} 학생 보고서 발송완료 체크되었습니다.`
-        : `${item.studentName} 학생 발송완료 체크가 해제되었습니다.`
-    );
+    showToast(nextSent ? `${item.studentName} 학생 보고서 발송완료 체크되었습니다.` : `${item.studentName} 학생 발송완료 체크가 해제되었습니다.`);
   };
 
   const pinnedNotices = useMemo(() => notices.filter(n => n.isPinned), [notices]);
@@ -1359,6 +1513,8 @@ export default function App() {
     );
   }
 
+  const visibleWeekdays = ttShowSat ? WEEKDAYS : WEEKDAYS.slice(0, 5);
+
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
       {toastMsg && (
@@ -1368,7 +1524,7 @@ export default function App() {
         </div>
       )}
 
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 print:hidden">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="bg-indigo-600 text-white p-2 rounded-lg"><BookOpen className="w-5 h-5" /></div>
@@ -1400,6 +1556,9 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 flex border-t border-slate-100 overflow-x-auto">
           <button onClick={() => setActiveTab('notices')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'notices' ? 'border-amber-500 text-amber-700' : 'border-transparent text-slate-500'}`}>
             <Megaphone className="w-4 h-4" />공지·소통방 ({notices.length + staffChats.length})
+          </button>
+          <button onClick={() => setActiveTab('timetable')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'timetable' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'}`}>
+            <CalendarDays className="w-4 h-4" />시간표
           </button>
           <button onClick={() => setActiveTab('makeups')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'makeups' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500'}`}>
             <UserX className="w-4 h-4" />결석·보강 ({pendingMakeups.length})
@@ -1517,7 +1676,7 @@ export default function App() {
                 )}
               </div>
 
-              {/* 오른쪽: 선생님 소통 실시간 전달방 (항상 가장 마지막 채팅이 보이도록 자동 스크롤) */}
+              {/* 오른쪽: 선생님 소통 실시간 전달방 */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-indigo-200" /><span className="font-bold text-sm">선생님 소통 · 실시간 전달방</span></div>
@@ -1612,6 +1771,204 @@ export default function App() {
                     <button type="submit" className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"><Send className="w-3.5 h-3.5" />전송</button>
                   </div>
                 </form>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= 0-1B. 선생님별 시간표 탭 ================= */}
+        {activeTab === 'timetable' && (
+          <div className="space-y-4">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3 print:hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs font-bold text-slate-500 mr-1">선생님 시간표:</span>
+                  {STAFF_LIST.map(staff => (
+                    <button
+                      key={`tt_tab_${staff}`}
+                      type="button"
+                      onClick={() => setTtTeacher(staff)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all ${
+                        ttTeacher === staff
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {staff}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ttShowSat}
+                      onChange={(e) => setTtShowSat(e.target.checked)}
+                      className="rounded accent-indigo-600"
+                    />
+                    토요일(SAT) 표시
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    인쇄
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+                  {isDirector ? (
+                    <>
+                      <input
+                        type="text"
+                        value={ttTitleEdit}
+                        onChange={(e) => setTtTitleEdit(e.target.value)}
+                        onBlur={handleSaveTimetableTitle}
+                        placeholder="예: 26년 12월 (원장)"
+                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-extrabold text-slate-900 w-56 bg-slate-50 focus:bg-white focus:outline-none focus:border-indigo-600"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveTimetableTitle}
+                        className="px-2.5 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold"
+                      >
+                        제목 저장
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-base font-extrabold text-slate-900">{currentTimetableDoc.title}</span>
+                  )}
+                </div>
+
+                {isDirector && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleSyncTimetableFromRoster}
+                      className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      학생 배정 명단에서 자동 불러오기
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openNewBlockModal('MON')}
+                      className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <Plus className="w-4 h-4" />
+                      수업 블록 추가
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border-2 border-slate-800 shadow-sm overflow-x-auto">
+              <div className="px-5 py-3.5 border-b-2 border-slate-800 flex items-center justify-between bg-white">
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                  {currentTimetableDoc.title || `${ttTeacher} 시간표`}
+                </h2>
+                {isDirector && (
+                  <span className="text-xs text-slate-400 print:hidden">
+                    블록을 클릭하면 수정·삭제할 수 있습니다
+                  </span>
+                )}
+              </div>
+
+              <div className={`min-w-[780px] grid ${ttShowSat ? 'grid-cols-6' : 'grid-cols-5'} divide-x-2 divide-slate-800`}>
+                {visibleWeekdays.map(day => {
+                  const blocksForDay = (currentTimetableDoc.blocks || [])
+                    .filter(b => (b.days || [b.day]).includes(day.key))
+                    .map(b => ({ ...b, parsed: parseTimeRangeMinutes(b.timeStr) }))
+                    .sort((a, b) => {
+                      if (a.parsed && b.parsed) return a.parsed.startMin - b.parsed.startMin;
+                      if (a.parsed) return -1;
+                      if (b.parsed) return 1;
+                      return (a.timeStr || '').localeCompare(b.timeStr || '');
+                    });
+
+                  const allParsed = (currentTimetableDoc.blocks || [])
+                    .map(b => parseTimeRangeMinutes(b.timeStr))
+                    .filter(Boolean);
+                  const baseStartMin = allParsed.length > 0 ? Math.min(...allParsed.map(p => p.startMin)) : 14 * 60;
+                  let cursorMin = baseStartMin;
+
+                  return (
+                    <div key={day.key} className="flex flex-col bg-white">
+                      <div className="py-2.5 text-center font-black text-sm sm:text-base tracking-wider text-slate-900 border-b-2 border-slate-800 bg-slate-50 flex items-center justify-center gap-1.5">
+                        <span>{day.label}</span>
+                        {isDirector && (
+                          <button
+                            type="button"
+                            onClick={() => openNewBlockModal(day.key)}
+                            title={`${day.ko}요일 수업 추가`}
+                            className="w-5 h-5 rounded-full bg-slate-200 hover:bg-indigo-600 text-slate-700 hover:text-white text-xs font-bold flex items-center justify-center transition-colors print:hidden"
+                          >
+                            +
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex-1 flex flex-col divide-y divide-slate-300 min-h-[460px]">
+                        {blocksForDay.length === 0 ? (
+                          <div
+                            onClick={() => isDirector && openNewBlockModal(day.key)}
+                            className={`flex-1 flex items-center justify-center text-xs text-slate-300 ${isDirector ? 'cursor-pointer hover:bg-slate-50' : ''}`}
+                          >
+                            {isDirector ? '+ 클릭하여 추가' : ''}
+                          </div>
+                        ) : (
+                          <>
+                            {blocksForDay.map((blk) => {
+                              const colorObj = BLOCK_COLORS.find(c => c.key === blk.color) || BLOCK_COLORS[0];
+                              let gapHeight = 0;
+                              let blockMinHeight = 120;
+
+                              if (blk.parsed) {
+                                const diffFromCursor = blk.parsed.startMin - cursorMin;
+                                if (diffFromCursor > 15) gapHeight = Math.min(180, Math.round(diffFromCursor * 1.15));
+                                const duration = blk.parsed.endMin - blk.parsed.startMin;
+                                blockMinHeight = Math.max(96, Math.round(duration * 1.45));
+                                cursorMin = blk.parsed.endMin;
+                              }
+
+                              return (
+                                <React.Fragment key={`${day.key}_${blk.id}`}>
+                                  {gapHeight > 0 && <div style={{ minHeight: `${gapHeight}px` }} className="bg-white" />}
+                                  <div
+                                    onClick={() => openEditBlockModal(blk)}
+                                    style={{ minHeight: `${blockMinHeight}px` }}
+                                    className={`p-3 flex flex-col items-center justify-center text-center transition-opacity ${colorObj.bg} ${colorObj.text} ${
+                                      isDirector ? 'cursor-pointer hover:opacity-90' : ''
+                                    }`}
+                                  >
+                                    {(blk.timeStr || blk.label) && (
+                                      <div className="font-extrabold text-sm sm:text-[15px] mb-1.5 leading-snug">
+                                        {blk.timeStr}{blk.label ? ` (${blk.label})` : ''}
+                                      </div>
+                                    )}
+                                    {blk.studentsText && (
+                                      <div className="text-xs sm:text-[13px] font-semibold whitespace-pre-wrap leading-relaxed break-keep">
+                                        {blk.studentsText}
+                                      </div>
+                                    )}
+                                  </div>
+                                </React.Fragment>
+                              );
+                            })}
+                            <div className="flex-1 bg-white min-h-[24px]" />
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -2279,9 +2636,7 @@ export default function App() {
                     <div
                       key={stu.draftId}
                       className={`p-3.5 rounded-2xl border shadow-2xs flex flex-col justify-between gap-2.5 transition-colors ${
-                        stu.isSent
-                          ? 'bg-emerald-50/35 border-emerald-300'
-                          : 'bg-white border-slate-200'
+                        stu.isSent ? 'bg-emerald-50/35 border-emerald-300' : 'bg-white border-slate-200'
                       }`}
                     >
                       <div className="space-y-2.5">
@@ -2439,6 +2794,108 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* 시간표 블록 추가/수정 모달 */}
+      {isDirector && showBlockModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowBlockModal(false)}>
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-200">
+              <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-1.5">
+                <CalendarDays className="w-4 h-4 text-indigo-600" />
+                {ttTeacher} 시간표 블록 {editingBlockId ? '수정' : '추가'}
+              </h3>
+              <button type="button" onClick={() => setShowBlockModal(false)} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
+            </div>
+
+            <form onSubmit={handleSaveTimetableBlock} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">요일 선택 (복수 선택 가능)</label>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {WEEKDAYS.map(d => {
+                    const active = blockDays.includes(d.key);
+                    return (
+                      <button
+                        key={`sel_day_${d.key}`}
+                        type="button"
+                        onClick={() => {
+                          if (active) setBlockDays(blockDays.filter(x => x !== d.key));
+                          else setBlockDays([...blockDays, d.key]);
+                        }}
+                        className={`py-2 rounded-lg text-xs font-extrabold border transition-colors ${
+                          active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {d.ko}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">수업 시간</label>
+                  <input type="text" placeholder="예: 3:00-4:20" value={blockTimeStr} onChange={(e) => setBlockTimeStr(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">학년/반 메모 (선택)</label>
+                  <input type="text" placeholder="예: 초4, 중1" value={blockLabel} onChange={(e) => setBlockLabel(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">블록 색상</label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {BLOCK_COLORS.map(c => (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => setBlockColor(c.key)}
+                      className={`px-2.5 py-2 rounded-lg text-xs font-bold border flex items-center gap-1.5 ${c.bg} ${c.text} ${
+                        blockColor === c.key ? 'ring-2 ring-slate-900 border-slate-900' : c.border
+                      }`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full ${c.dot}`}></span>
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-600">학생 명단 (줄바꿈으로 정렬)</label>
+                  <span className="text-[10px] text-slate-400">아래 이름 클릭 시 자동 추가</span>
+                </div>
+                <textarea rows={4} placeholder={`새봄, 서호\n선우, 서현, 다연`} value={blockStudentsText} onChange={(e) => setBlockStudentsText(e.target.value)} className="w-full p-2.5 border border-slate-300 rounded-lg text-sm leading-relaxed" />
+
+                <div className="mt-1.5 p-2 bg-slate-50 rounded-lg border border-slate-200 max-h-24 overflow-y-auto flex flex-wrap gap-1">
+                  {allRosterStudents.filter(s => s.assignedTeacher === ttTeacher).map(stu => (
+                    <button
+                      key={`tt_pick_${stu.key}`}
+                      type="button"
+                      onClick={() => {
+                        const cur = blockStudentsText.trim();
+                        setBlockStudentsText(cur ? `${cur}, ${stu.studentName}` : stu.studentName);
+                      }}
+                      className="px-2 py-0.5 rounded bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700"
+                    >
+                      +{stu.studentName}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t border-slate-100">
+                <button type="submit" className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs">저장하기</button>
+                {editingBlockId && (
+                  <button type="button" onClick={() => handleDeleteTimetableBlock(editingBlockId)} className="px-3.5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-xl text-xs font-bold">삭제</button>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* 결석·보강 상세 모달 */}
       {selectedMakeup && (() => {
