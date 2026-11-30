@@ -158,7 +158,7 @@ export default function App() {
   const [makeups, setMakeups] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // 탭 및 공통 UI 상태 (첫 화면은 항상 'notices' 공지·소통)
+  // 탭 및 공통 UI 상태
   const [activeTab, setActiveTab] = useState('notices');
   const [gradeFilter, setGradeFilter] = useState('전체');
   const [statusFilter, setStatusFilter] = useState('전체');
@@ -169,12 +169,12 @@ export default function App() {
   const [showPaidSection, setShowPaidSection] = useState(true);
 
   // 왼쪽 창: 원장 일방 공지 입력 상태
-  const [noticeCategory, setNoticeCategory] = useState('weekly'); // 'pinned' | 'weekly' | 'normal'
+  const [noticeCategory, setNoticeCategory] = useState('weekly');
   const [noticeText, setNoticeText] = useState('');
   const [noticeFilter, setNoticeFilter] = useState('전체');
 
   // 오른쪽 창: 전체 소통 채팅방 입력 상태
-  const [chatTag, setChatTag] = useState('전달'); // '전달' | '새교재' | '교재완료' | '결석'
+  const [chatTag, setChatTag] = useState('전달');
   const [chatText, setChatText] = useState('');
 
   // 결석·보강 탭 상태
@@ -203,8 +203,10 @@ export default function App() {
   const [regStudentTeacher, setRegStudentTeacher] = useState('');
   const [regStudentClass, setRegStudentClass] = useState('');
 
-  // 일일 수업일지 모드 ('batch' = 반별 연속 일괄 입력, 'single' = 개별 1명 입력)
+  // 일일 수업일지 모드 및 접기/펼치기 상태
   const [logEntryMode, setLogEntryMode] = useState('batch');
+  const [showLogInputForm, setShowLogInputForm] = useState(true);
+  const [collapsedLogClasses, setCollapsedLogClasses] = useState({});
 
   // 일일 수업일지 공통/개별 입력 상태
   const [logDate, setLogDate] = useState(getTodayStr());
@@ -394,7 +396,7 @@ export default function App() {
     showToast('비밀번호가 변경되었습니다.');
   };
 
-  // --- 왼쪽 창: 원장 일방 공지 등록/고정/삭제 (원장만 가능) ---
+  // --- 왼쪽 창: 원장 일방 공지 등록/고정/삭제 ---
   const handleSendNotice = async (e) => {
     e.preventDefault();
     if (!isDirector) return;
@@ -429,7 +431,7 @@ export default function App() {
     showToast('공지가 삭제되었습니다.');
   };
 
-  // --- 오른쪽 창: 전체 소통 채팅방 메시지 전송/삭제 (원장 + 선생님 모두 가능) ---
+  // --- 오른쪽 창: 전체 소통 채팅방 메시지 전송/삭제 ---
   const handleSendStaffChat = async (e) => {
     e.preventDefault();
     const trimmed = chatText.trim();
@@ -548,7 +550,7 @@ export default function App() {
     showToast('삭제되었습니다.');
   };
 
-  // --- 전체 학생 명단 (교재 DB + 일지 DB + 배정 DB 통합, 반 정보 포함) ---
+  // --- 전체 학생 명단 ---
   const allRosterStudents = useMemo(() => {
     const latestClassFromLogs = {};
     dailyLogs.forEach(l => {
@@ -1184,7 +1186,6 @@ export default function App() {
         createdAt: Date.now()
       });
 
-      // 원장만 담당·반 자동 등록 권한 허용
       if (isDirector && resolvedGrade !== '미지정') {
         const assignKey = `${logStudentName.trim()}_${resolvedGrade}`;
         const existing = studentTeachers[assignKey] || {};
@@ -1207,6 +1208,7 @@ export default function App() {
   };
 
   const handleEditDailyLog = (log) => {
+    setShowLogInputForm(true);
     setLogEntryMode('single');
     setEditingLogId(log.id);
     setLogDate(log.date || getTodayStr());
@@ -1301,6 +1303,36 @@ export default function App() {
       return true;
     });
   }, [dailyLogs, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
+
+  // 일일 일지를 반별로 그룹화 (한 반씩 접고 펼칠 수 있도록 구성)
+  const groupedDailyLogsByClass = useMemo(() => {
+    const map = new Map();
+    filteredDailyLogs.forEach(log => {
+      const className = (log.classTime || '').trim() || '반 미지정';
+      if (!map.has(className)) {
+        map.set(className, []);
+      }
+      map.get(className).push(log);
+    });
+    return Array.from(map.entries())
+      .map(([className, logs]) => ({ className, logs }))
+      .sort((a, b) => a.className.localeCompare(b.className));
+  }, [filteredDailyLogs]);
+
+  const toggleCollapseLogClass = (className) => {
+    setCollapsedLogClasses(prev => ({
+      ...prev,
+      [className]: !prev[className]
+    }));
+  };
+
+  const handleSetAllLogClassesCollapsed = (shouldCollapse) => {
+    const next = {};
+    groupedDailyLogsByClass.forEach(g => {
+      next[g.className] = shouldCollapse;
+    });
+    setCollapsedLogClasses(next);
+  };
 
   const monthlyReportList = useMemo(() => {
     const monthLogs = dailyLogs.filter(l => (l.date || '').startsWith(reportMonth));
@@ -1767,10 +1799,9 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
       </header>
 
       <main className="max-w-6xl mx-auto px-4 pt-5">
-        {/* ================= 0-1. 공지사항 2분할 창 (왼쪽: 원장 공지 / 오른쪽: 전체 소통방) ================= */}
+        {/* ================= 0-1. 공지사항 2분할 창 ================= */}
         {activeTab === 'notices' && (
           <div className="space-y-4">
-            {/* 상단 고정 공지 배너 */}
             {pinnedNotices.length > 0 && (
               <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-2xs space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
@@ -1801,9 +1832,8 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </div>
             )}
 
-            {/* 좌우 2개 창 (왼쪽: 원장 전용 공지 / 오른쪽: 모두 자유롭게 쓰는 소통 채팅방) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* [왼쪽 창] 원장 공지 (원장만 작성 가능) */}
+              {/* [왼쪽 창] 원장 공지 */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -1971,7 +2001,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 )}
               </div>
 
-              {/* [오른쪽 창] 전체 소통 · 전달 채팅방 (원장 + 선생님 4명 모두 작성 가능) */}
+              {/* [오른쪽 창] 전체 소통 · 전달 채팅방 */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -2043,7 +2073,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                   )}
                 </div>
 
-                {/* 모두 작성 가능한 하단 입력창 */}
                 <form onSubmit={handleSendStaffChat} className="p-3 bg-white border-t border-slate-200 space-y-2 mt-auto">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[11px] font-bold text-slate-400 mr-0.5">말머리:</span>
@@ -2556,7 +2585,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </>
         )}
 
-        {/* ================= 2. 학생별 교재이력 (모두 열람 가능) ================= */}
+        {/* ================= 2. 학생별 교재이력 ================= */}
         {activeTab === 'students' && (
           <div className="space-y-4">
             <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-2">
@@ -2729,30 +2758,35 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 4. 일일 수업일지 ================= */}
+        {/* ================= 4. 일일 수업일지 (3열 카드 배치 + 한 반씩 접기/펼치기) ================= */}
         {activeTab === 'logs' && (
-          <div className="space-y-6">
-            <div className="bg-white p-2 rounded-2xl border border-slate-200 flex gap-2 shadow-2xs">
+          <div className="space-y-5">
+            {/* 상단 모드 전환 & 입력창 접기/펼치기 바 */}
+            <div className="bg-white p-2 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-2 shadow-2xs">
               <button
                 type="button"
                 onClick={() => {
+                  setShowLogInputForm(true);
                   setLogEntryMode('batch');
                   setEditingLogId(null);
                 }}
                 className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
-                  logEntryMode === 'batch'
+                  showLogInputForm && logEntryMode === 'batch'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                 }`}
               >
                 <Layers className="w-4 h-4" />
-                반별 연속 일괄 입력 (추천)
+                반별 연속 일괄 입력
               </button>
               <button
                 type="button"
-                onClick={() => setLogEntryMode('single')}
+                onClick={() => {
+                  setShowLogInputForm(true);
+                  setLogEntryMode('single');
+                }}
                 className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
-                  logEntryMode === 'single'
+                  showLogInputForm && logEntryMode === 'single'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                 }`}
@@ -2760,17 +2794,29 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 <ClipboardList className="w-4 h-4" />
                 개별 학생 1명 입력
               </button>
+              <button
+                type="button"
+                onClick={() => setShowLogInputForm(!showLogInputForm)}
+                className="py-2.5 px-3 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 whitespace-nowrap"
+              >
+                {showLogInputForm ? (
+                  <>입력창 접기 <ChevronUp className="w-4 h-4" /></>
+                ) : (
+                  <>입력창 열기 <ChevronDown className="w-4 h-4" /></>
+                )}
+              </button>
             </div>
 
-            {logEntryMode === 'batch' && (
-              <form onSubmit={handleSaveBatchLogs} className="bg-white p-5 rounded-2xl border border-emerald-200 shadow-2xs space-y-4">
+            {/* 모드 A: 반별 연속 일괄 입력 (3열 카드 그리드) */}
+            {showLogInputForm && logEntryMode === 'batch' && (
+              <form onSubmit={handleSaveBatchLogs} className="bg-white p-4 sm:p-5 rounded-2xl border border-emerald-200 shadow-2xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base">
                     <Layers className="w-5 h-5 text-emerald-600" />
                     반별 수업 일지 연속 입력
                   </h2>
                   <span className="text-xs text-slate-500">
-                    반을 누르면 해당 반 학생 전체가 아래에 펼쳐집니다
+                    반을 누르면 해당 반 학생 전체가 3열로 펼쳐집니다
                   </span>
                 </div>
 
@@ -2840,7 +2886,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                     </p>
                   )}
 
-                  {/* 원장 전용 새 반 만들기 */}
                   {isDirector && (
                     <div className="flex gap-2 pt-1">
                       <input
@@ -2867,7 +2912,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                   )}
                 </div>
 
-                {/* 반 학생 추가/편집 피커 (원장 전용) */}
                 {isDirector && selectedBatchClass && showClassRosterPicker && (
                   <div className="p-3.5 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-2.5">
                     <div className="flex items-center justify-between">
@@ -2961,7 +3005,8 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                           </div>
                         </div>
 
-                        <div className="space-y-2.5">
+                        {/* 한 줄에 3개씩 들어가는 연속 입력 카드 그리드 */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                           {studentsInBatchClass.map((stu, idx) => {
                             const entry = batchEntries[stu.key] || { progress: '', attitude: '', homework: '' };
                             const hasContent = Boolean(
@@ -2972,65 +3017,61 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                             return (
                               <div
                                 key={`batch_row_${stu.key}`}
-                                className={`p-3 rounded-xl border transition-all ${
+                                className={`p-3 rounded-xl border transition-all flex flex-col justify-between gap-2 ${
                                   hasContent
                                     ? 'bg-emerald-50/40 border-emerald-400 shadow-2xs'
                                     : 'bg-white border-slate-200'
                                 }`}
                               >
-                                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-xs font-bold text-slate-400 w-5">{idx + 1}.</span>
-                                    <span className="font-extrabold text-sm text-slate-900">{stu.studentName}</span>
-                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                                <div className="flex items-center justify-between gap-1">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="text-xs font-bold text-slate-400">{idx + 1}.</span>
+                                    <span className="font-extrabold text-sm text-slate-900 truncate">{stu.studentName}</span>
+                                    <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
                                       {stu.grade}
                                     </span>
-                                    {hasContent && (
-                                      <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
-                                        입력됨
-                                      </span>
-                                    )}
                                   </div>
 
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1 shrink-0">
                                     <button
                                       type="button"
                                       onClick={() => handleFillPreviousLog(stu)}
-                                      className="px-2 py-1 rounded text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                      className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                      title="직전 수업 진도·숙제 불러오기"
                                     >
-                                      직전 기록
+                                      직전
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => handleBatchFieldChange(stu.key, 'attitude', '결석')}
-                                      className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100"
+                                      className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100"
                                     >
                                       결석
                                     </button>
                                   </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                <div className="space-y-1.5">
                                   <input
                                     type="text"
                                     placeholder="1. 진도 상황"
                                     value={entry.progress}
                                     onChange={(e) => handleBatchFieldChange(stu.key, 'progress', e.target.value)}
-                                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
+                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
                                   />
                                   <input
                                     type="text"
-                                    placeholder="2. 수업 태도 / 특이사항 (점수 등)"
+                                    placeholder="2. 수업 태도 / 특이사항"
                                     value={entry.attitude}
                                     onChange={(e) => handleBatchFieldChange(stu.key, 'attitude', e.target.value)}
-                                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
+                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
                                   />
                                   <input
                                     type="text"
                                     placeholder="3. 숙제"
                                     value={entry.homework}
                                     onChange={(e) => handleBatchFieldChange(stu.key, 'homework', e.target.value)}
-                                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
+                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
                                   />
                                 </div>
                               </div>
@@ -3051,7 +3092,8 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </form>
             )}
 
-            {logEntryMode === 'single' && (
+            {/* 모드 B: 개별 학생 1명 입력 */}
+            {showLogInputForm && logEntryMode === 'single' && (
               <form onSubmit={handleSaveDailyLog} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base">
@@ -3251,6 +3293,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </form>
             )}
 
+            {/* 작성된 일일 일지 내역 조회 (반별 접기/펼치기 + 3열 카드 그리드) */}
             <div className="space-y-3">
               <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -3284,92 +3327,155 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  <span className="text-[11px] font-bold text-slate-400 mr-1 whitespace-nowrap">선생님:</span>
-                  {['전체', ...STAFF_LIST].map(t => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setFilterLogTeacher(t)}
-                      className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
-                        filterLogTeacher === t ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                    <span className="text-[11px] font-bold text-slate-400 mr-1 whitespace-nowrap">선생님:</span>
+                    {['전체', ...STAFF_LIST].map(t => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setFilterLogTeacher(t)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
+                          filterLogTeacher === t ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+
+                  {groupedDailyLogsByClass.length > 0 && (
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      <button
+                        type="button"
+                        onClick={() => handleSetAllLogClassesCollapsed(true)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700"
+                      >
+                        반 전체 접기
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetAllLogClassesCollapsed(false)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                      >
+                        반 전체 펼치기
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {filteredDailyLogs.length === 0 ? (
+              {groupedDailyLogsByClass.length === 0 ? (
                 <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">
                   표시할 수업 일지가 없습니다.
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  {filteredDailyLogs.map(log => (
-                    <div key={log.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-                      <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-100">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-white">
-                            {log.date}
-                          </span>
-                          <span className="font-bold text-base text-slate-900">{log.studentName}</span>
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                            {log.grade}
-                          </span>
-                          {log.classTime && (
-                            <span className="text-xs font-medium px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
-                              {log.classTime}
+                <div className="space-y-3">
+                  {groupedDailyLogsByClass.map(group => {
+                    const isCollapsed = Boolean(collapsedLogClasses[group.className]);
+                    return (
+                      <div
+                        key={`grp_${group.className}`}
+                        className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs"
+                      >
+                        {/* 반별 접기/펼치기 헤더 바 */}
+                        <button
+                          type="button"
+                          onClick={() => toggleCollapseLogClass(group.className)}
+                          className="w-full px-4 py-3 bg-emerald-50/80 hover:bg-emerald-100/70 flex items-center justify-between gap-2 transition-colors text-left"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="font-extrabold text-sm text-emerald-950">{group.className}</span>
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                              {group.logs.length}건
                             </span>
-                          )}
-                          <span className="text-xs font-semibold text-indigo-600">
-                            담당: {log.teacher}
+                          </div>
+                          <span className="text-xs font-bold text-emerald-800 flex items-center gap-1">
+                            {isCollapsed ? (
+                              <>펼쳐보기 <ChevronDown className="w-4 h-4" /></>
+                            ) : (
+                              <>접어두기 <ChevronUp className="w-4 h-4" /></>
+                            )}
                           </span>
-                        </div>
+                        </button>
 
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleEditDailyLog(log)}
-                            className="p-1.5 text-slate-400 hover:text-indigo-600"
-                            title="수정"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteDailyLog(log.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-500"
-                            title="삭제"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
+                        {/* 펼쳐졌을 때 한 줄에 3개씩 카드 그리드 */}
+                        {!isCollapsed && (
+                          <div className="p-3 bg-slate-50/60 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            {group.logs.map(log => (
+                              <div
+                                key={log.id}
+                                className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col justify-between gap-2"
+                              >
+                                <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-slate-100">
+                                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                                    <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-white shrink-0">
+                                      {log.date ? log.date.slice(5) : ''}
+                                    </span>
+                                    <span className="font-extrabold text-sm text-slate-900 truncate">
+                                      {log.studentName}
+                                    </span>
+                                    <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                                      {log.grade}
+                                    </span>
+                                  </div>
 
-                      <div className="space-y-1.5 text-sm">
-                        {log.progress && (
-                          <div className="flex gap-2">
-                            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded shrink-0 h-fit">진도</span>
-                            <span className="text-slate-800">{log.progress}</span>
-                          </div>
-                        )}
-                        {log.attitude && (
-                          <div className="flex gap-2">
-                            <span className="text-xs font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded shrink-0 h-fit">태도/특이</span>
-                            <span className="text-slate-800">{log.attitude}</span>
-                          </div>
-                        )}
-                        {log.homework && (
-                          <div className="flex gap-2">
-                            <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded shrink-0 h-fit">숙제</span>
-                            <span className="text-slate-700">{log.homework}</span>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <span className="text-[10px] font-semibold text-indigo-600 mr-1">
+                                      {log.teacher}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEditDailyLog(log)}
+                                      className="p-1 text-slate-400 hover:text-indigo-600"
+                                      title="수정"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteDailyLog(log.id)}
+                                      className="p-1 text-slate-400 hover:text-red-500"
+                                      title="삭제"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1 text-xs">
+                                  {log.progress && (
+                                    <div className="flex items-start gap-1.5">
+                                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded shrink-0">
+                                        진도
+                                      </span>
+                                      <span className="text-slate-800 break-words leading-snug">{log.progress}</span>
+                                    </div>
+                                  )}
+                                  {log.attitude && (
+                                    <div className="flex items-start gap-1.5">
+                                      <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded shrink-0">
+                                        태도
+                                      </span>
+                                      <span className="text-slate-800 break-words leading-snug">{log.attitude}</span>
+                                    </div>
+                                  )}
+                                  {log.homework && (
+                                    <div className="flex items-start gap-1.5">
+                                      <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded shrink-0">
+                                        숙제
+                                      </span>
+                                      <span className="text-slate-700 break-words leading-snug">{log.homework}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -3536,10 +3642,9 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
           </div>
         )}
 
-        {/* ================= 6. 학생 등록·배정 탭 (원장만 수정/퇴원 가능, 선생님은 조회만) ================= */}
+        {/* ================= 6. 학생 등록·배정 탭 (원장만 수정/퇴원 가능) ================= */}
         {activeTab === 'assign' && (
           <div className="space-y-5">
-            {/* 신규 학생 등록 카드 (원장 전용) */}
             {isDirector && (
               <form onSubmit={handleRegisterNewStudent} className="bg-white p-4 rounded-xl border border-indigo-200 shadow-2xs space-y-3">
                 <h2 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
@@ -3685,7 +3790,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                       <span className="text-xs text-slate-400">미배정</span>
                     )}
 
-                    {/* 반 배정: 원장은 수정 가능, 선생님은 배지로 읽기만 가능 */}
                     {isDirector ? (
                       <input
                         type="text"
@@ -3708,7 +3812,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                     )}
                   </div>
 
-                  {/* 담당 선생님 지정 버튼 및 퇴원(삭제) 버튼: 원장 전용 */}
                   {isDirector && (
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {STAFF_LIST.map(staff => {
@@ -3744,7 +3847,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               ))}
             </div>
 
-            {/* 엑셀 일괄 배정 (원장 전용) */}
             {isDirector && (
               <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
                 <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
@@ -3774,7 +3876,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
         )}
       </main>
 
-      {/* 결석·보강 상세 모달 (카드 클릭 시 보강 시간·선생님·내용 확인 및 수정/완료) */}
+      {/* 결석·보강 상세 모달 */}
       {selectedMakeup && (() => {
         const draft = getMakeupDraftFields(selectedMakeup);
         return (
@@ -3932,7 +4034,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
         </div>
       )}
 
-      {/* 학생별 교재 상세 모달 (모두 열람 가능, 수납 상태는 원장만 표시) */}
+      {/* 학생별 교재 상세 모달 */}
       {selectedStudent && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 shadow-xl">
