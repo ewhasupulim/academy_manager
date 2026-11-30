@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
 import { 
   getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, 
@@ -185,6 +185,8 @@ export default function App() {
   const [openReplyId, setOpenReplyId] = useState(null);
   const [replyInputs, setReplyInputs] = useState({});
 
+  const staffChatContainerRef = useRef(null);
+
   const [absDate, setAbsDate] = useState(getTodayStr());
   const [absGrade, setAbsGrade] = useState('전체');
   const [absStudentName, setAbsStudentName] = useState('');
@@ -341,6 +343,14 @@ export default function App() {
       unsubMakeups();
     };
   }, []);
+
+  // 실시간 전달방 스크롤을 항상 가장 마지막 채팅 위치로 이동
+  useEffect(() => {
+    if (activeTab === 'notices' && staffChatContainerRef.current) {
+      const el = staffChatContainerRef.current;
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [staffChats, activeTab, currentUser, loading]);
 
   const handleLogin = (e) => {
     e.preventDefault();
@@ -765,7 +775,6 @@ export default function App() {
     showToast(`${validIds.length}건이 일괄 삭제되었습니다.`);
   };
 
-  // 개별 카드 복사 버튼 (같은 학생의 다른 교재도 체크되어 있으면 함께 합산 복사)
   const copyBillingMessage = (item) => {
     let targetItems = [item];
     if (selectedIds.includes(item.id) && selectedIds.length > 1) {
@@ -786,7 +795,6 @@ export default function App() {
     );
   };
 
-  // 상단 선택 바 일괄 청구문자 복사 (동일 학생의 체크된 책들을 자동으로 합산)
   const copySelectedBillingMessages = () => {
     const selectedItems = records.filter(r => selectedIds.includes(r.id) && r.bookTitle);
     if (selectedItems.length === 0) {
@@ -1509,14 +1517,14 @@ export default function App() {
                 )}
               </div>
 
-              {/* 오른쪽: 선생님 소통 실시간 전달방 */}
+              {/* 오른쪽: 선생님 소통 실시간 전달방 (항상 가장 마지막 채팅이 보이도록 자동 스크롤) */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-indigo-200" /><span className="font-bold text-sm">선생님 소통 · 실시간 전달방</span></div>
                   <span className="text-[11px] text-indigo-100">원장 확인 체크 · 답글 지원</span>
                 </div>
 
-                <div className="p-4 bg-[#e9eef5] h-[440px] overflow-y-auto space-y-3.5">
+                <div ref={staffChatContainerRef} className="p-4 bg-[#e9eef5] h-[440px] overflow-y-auto space-y-3.5">
                   {staffChats.length === 0 ? (
                     <div className="text-center py-20 text-slate-500 text-xs">새 교재 배정, 교재 완료, 학생 결석 등 전달할 내용을 자유롭게 적어주세요.</div>
                   ) : (
@@ -2201,7 +2209,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 5. 월말 보고서 (한 줄에 3개 박스 + 이름 옆 발송완료 체크박스) ================= */}
+        {/* ================= 5. 월말 보고서 ================= */}
         {activeTab === 'report' && (
           <div className="space-y-4">
             <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
