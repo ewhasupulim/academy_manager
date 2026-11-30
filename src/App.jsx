@@ -128,6 +128,24 @@ const formatNoticeTime = (ts) => {
   return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
+const buildBillingMessageText = (items) => {
+  const bookLines = items
+    .map((it) => `${it.bookTitle} ${Number(it.price) || 0}`)
+    .join('\n');
+  const totalAmount = items.reduce((sum, it) => sum + (Number(it.price) || 0), 0);
+
+  return `교재비안내
+
+${bookLines}
+ㅡㅡㅡㅡㅡㅡㅡㅡㅡㅡㅡㅡ
+${totalAmount.toLocaleString()}
+
+우리1002 544 722853 임채희 
+
+- 입금은 학생이름 +학년 으로 해주세요.
+ex)홍길동6`;
+};
+
 export default function App() {
   const [currentUser, setCurrentUser] = useState(() => sessionStorage.getItem('academy_user') || '');
   const [selectedLoginUser, setSelectedLoginUser] = useState('원장');
@@ -747,11 +765,55 @@ export default function App() {
     showToast(`${validIds.length}건이 일괄 삭제되었습니다.`);
   };
 
+  // 개별 카드 복사 버튼 (같은 학생의 다른 교재도 체크되어 있으면 함께 합산 복사)
   const copyBillingMessage = (item) => {
-    const priceText = item.price ? `${item.price.toLocaleString()}원` : '교재비';
-    const msg = `[이화수풀림수학학원] 안녕하세요, ${item.studentName} 학생 학부모님.\n새 교재 <${item.bookTitle}>가 배정되어 안내드립니다.\n■ 교재비: ${priceText}\n확인 후 입금 부탁드립니다. 감사합니다.`;
+    let targetItems = [item];
+    if (selectedIds.includes(item.id) && selectedIds.length > 1) {
+      const sameStudentSelected = records.filter(
+        r => selectedIds.includes(r.id) && r.studentName === item.studentName && r.grade === item.grade && r.bookTitle
+      );
+      if (sameStudentSelected.length > 1) {
+        targetItems = sameStudentSelected;
+      }
+    }
+
+    const msg = buildBillingMessageText(targetItems);
     navigator.clipboard.writeText(msg);
-    showToast(`${item.studentName} 학부모님 청구 문자가 복사되었습니다.`);
+    showToast(
+      targetItems.length > 1
+        ? `${item.studentName} 학생 교재 ${targetItems.length}권 합산 청구 문자가 복사되었습니다.`
+        : `${item.studentName} 학부모님 청구 문자가 복사되었습니다.`
+    );
+  };
+
+  // 상단 선택 바 일괄 청구문자 복사 (동일 학생의 체크된 책들을 자동으로 합산)
+  const copySelectedBillingMessages = () => {
+    const selectedItems = records.filter(r => selectedIds.includes(r.id) && r.bookTitle);
+    if (selectedItems.length === 0) {
+      alert('청구 문자를 복사할 교재를 먼저 체크해 주세요.');
+      return;
+    }
+
+    const groupedByStudent = new Map();
+    selectedItems.forEach((item) => {
+      const key = `${item.studentName}_${item.grade}`;
+      if (!groupedByStudent.has(key)) groupedByStudent.set(key, []);
+      groupedByStudent.get(key).push(item);
+    });
+
+    const groups = Array.from(groupedByStudent.values());
+    const combinedText = groups
+      .map((studentItems) => buildBillingMessageText(studentItems))
+      .join('\n\n--------------------\n\n');
+
+    navigator.clipboard.writeText(combinedText);
+
+    if (groups.length === 1) {
+      const stuName = groups[0][0].studentName;
+      showToast(`${stuName} 학생 교재 ${groups[0].length}권 합산 청구 문자가 복사되었습니다.`);
+    } else {
+      showToast(`총 ${groups.length}명 (${selectedItems.length}권) 학생별 청구 문자가 복사되었습니다.`);
+    }
   };
 
   const makeDuplicateKey = (name, grade, book) =>
@@ -1028,7 +1090,6 @@ export default function App() {
     setCollapsedLogClasses(next);
   };
 
-  // 월말 보고서 기본 대상 목록 (교사/학년/검색어 필터 반영)
   const baseMonthlyReportList = useMemo(() => {
     const monthLogs = dailyLogs.filter(l => (l.date || '').startsWith(reportMonth));
     const logsByStudent = new Map();
@@ -1260,7 +1321,7 @@ export default function App() {
           <div className="flex items-center gap-1">
             <button
               onClick={() => copyBillingMessage(item)}
-              title="청구 안내 문자 복사"
+              title="청구 안내 문자 복사 (같은 학생 여러 권 체크 시 합산 복사)"
               className="p-1.5 text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 rounded-md"
             >
               <Copy className="w-3.5 h-3.5" />
@@ -1448,7 +1509,7 @@ export default function App() {
                 )}
               </div>
 
-              {/* 오른쪽: 선생님 소통 실시간 전달방 (원장 확인 체크 + 답글) */}
+              {/* 오른쪽: 선생님 소통 실시간 전달방 */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-indigo-200" /><span className="font-bold text-sm">선생님 소통 · 실시간 전달방</span></div>
@@ -1548,7 +1609,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 0-2. 결석 · 보강 확인 탭 (한 줄에 5개 박스) ================= */}
+        {/* ================= 0-2. 결석 · 보강 확인 탭 ================= */}
         {activeTab === 'makeups' && (
           <div className="space-y-6">
             <form onSubmit={handleAddAbsenceMakeup} className="bg-white p-5 rounded-2xl border border-rose-200 shadow-2xs space-y-4">
@@ -1691,7 +1752,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 1. 교재 수납 현황 (한 줄에 5개 박스) ================= */}
+        {/* ================= 1. 교재 수납 현황 ================= */}
         {isDirector && activeTab === 'dashboard' && (
           <>
             <div className="grid grid-cols-2 gap-3 mb-5">
@@ -1737,7 +1798,15 @@ export default function App() {
             {selectedIds.length > 0 && (
               <div className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl mb-4 flex flex-wrap items-center justify-between gap-2 shadow-sm">
                 <span className="text-sm font-medium">{selectedIds.length}건 선택됨</span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={copySelectedBillingMessages}
+                    className="bg-white text-indigo-900 px-3 py-1.5 rounded-lg text-xs font-extrabold hover:bg-indigo-50 flex items-center gap-1 shadow-2xs"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    선택 교재 청구문자 복사
+                  </button>
                   <button type="button" onClick={handleBulkPaid} className="bg-amber-300 text-slate-900 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-amber-200">선택 항목 노란색(입금완료) 변경</button>
                   <button type="button" onClick={handleBulkDelete} className="bg-red-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-red-600 flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" />선택 항목 일괄 삭제</button>
                 </div>
@@ -1779,7 +1848,7 @@ export default function App() {
           </>
         )}
 
-        {/* ================= 2. 학생별 교재이력 (한 줄에 5개 박스) ================= */}
+        {/* ================= 2. 학생별 교재이력 ================= */}
         {activeTab === 'students' && (
           <div className="space-y-4">
             <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-2">
@@ -1875,7 +1944,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 4. 일일 수업일지 (입력·조회 모두 한 줄에 5개 박스) ================= */}
+        {/* ================= 4. 일일 수업일지 ================= */}
         {activeTab === 'logs' && (
           <div className="space-y-5">
             <div className="bg-white p-2 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-2 shadow-2xs">
@@ -2051,7 +2120,6 @@ export default function App() {
               </form>
             )}
 
-            {/* 작성된 일일 일지 내역 (반별 접기/펼치기 + 한 줄에 5개 박스) */}
             <div className="space-y-3">
               <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -2160,7 +2228,6 @@ export default function App() {
                   ))}
                 </div>
 
-                {/* 발송완료 상태별 필터 */}
                 <div className="flex items-center gap-1 lg:col-span-3 lg:justify-end">
                   {[
                     { key: '전체', label: `전체 (${baseMonthlyReportList.length})` },
@@ -2214,7 +2281,6 @@ export default function App() {
                           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                             <span className="font-extrabold text-sm text-slate-900 truncate">{stu.studentName}</span>
 
-                            {/* 이름 옆 발송완료 체크박스 */}
                             <label
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border cursor-pointer select-none transition-colors shrink-0 ${
                                 stu.isSent
