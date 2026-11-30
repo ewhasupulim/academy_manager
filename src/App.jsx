@@ -9,7 +9,7 @@ import {
   Users, FileSpreadsheet, Trash2, X, Check, RefreshCw, CheckSquare,
   ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
   KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
-  Megaphone, Pin, Send, UserX, MessageSquare
+  Megaphone, Pin, Send, UserX, MessageSquare, CornerDownRight, Square
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -173,9 +173,11 @@ export default function App() {
   const [noticeText, setNoticeText] = useState('');
   const [noticeFilter, setNoticeFilter] = useState('전체');
 
-  // 오른쪽 창: 전체 소통 채팅방 입력 상태
+  // 오른쪽 창: 전체 소통 채팅방 입력 및 답글 상태
   const [chatTag, setChatTag] = useState('전달');
   const [chatText, setChatText] = useState('');
+  const [openReplyId, setOpenReplyId] = useState(null);
+  const [replyInputs, setReplyInputs] = useState({});
 
   // 결석·보강 탭 상태
   const [absDate, setAbsDate] = useState(getTodayStr());
@@ -431,7 +433,7 @@ export default function App() {
     showToast('공지가 삭제되었습니다.');
   };
 
-  // --- 오른쪽 창: 전체 소통 채팅방 메시지 전송/삭제 ---
+  // --- 오른쪽 창: 전체 소통 채팅방 메시지 전송/원장확인체크/답글/삭제 ---
   const handleSendStaffChat = async (e) => {
     e.preventDefault();
     const trimmed = chatText.trim();
@@ -442,9 +444,54 @@ export default function App() {
       tag: chatTag,
       content: trimmed,
       author: currentUser,
+      directorChecked: false,
+      replies: [],
       createdAt: Date.now()
     });
     setChatText('');
+  };
+
+  const handleToggleDirectorCheck = async (msg) => {
+    if (!isDirector) return;
+    const nextVal = !msg.directorChecked;
+    await updateDoc(doc(db, STAFF_CHAT_COLLECTION, msg.id), {
+      directorChecked: nextVal
+    });
+    showToast(nextVal ? '원장 확인 체크되었습니다.' : '원장 확인 체크가 해제되었습니다.');
+  };
+
+  const handleSendChatReply = async (e, msg) => {
+    e.preventDefault();
+    const replyText = (replyInputs[msg.id] || '').trim();
+    if (!replyText) return;
+
+    const nextReplies = [
+      ...(msg.replies || []),
+      {
+        id: `rep_${Date.now()}`,
+        author: currentUser,
+        content: replyText,
+        createdAt: Date.now()
+      }
+    ];
+
+    await updateDoc(doc(db, STAFF_CHAT_COLLECTION, msg.id), {
+      replies: nextReplies
+    });
+
+    setReplyInputs(prev => ({ ...prev, [msg.id]: '' }));
+    setOpenReplyId(null);
+    showToast('답글이 등록되었습니다.');
+  };
+
+  const handleDeleteChatReply = async (msg, reply) => {
+    if (!isDirector && reply.author !== currentUser) return;
+    if (!window.confirm('이 답글을 삭제하시겠습니까?')) return;
+    const nextReplies = (msg.replies || []).filter(r => r.id !== reply.id);
+    await updateDoc(doc(db, STAFF_CHAT_COLLECTION, msg.id), {
+      replies: nextReplies
+    });
+    showToast('답글이 삭제되었습니다.');
   };
 
   const handleDeleteStaffChat = async (item) => {
@@ -1304,7 +1351,7 @@ export default function App() {
     });
   }, [dailyLogs, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
 
-  // 일일 일지를 반별로 그룹화 (한 반씩 접고 펼칠 수 있도록 구성)
+  // 일일 일지를 반별로 그룹화
   const groupedDailyLogsByClass = useMemo(() => {
     const map = new Map();
     filteredDailyLogs.forEach(log => {
@@ -1799,7 +1846,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
       </header>
 
       <main className="max-w-6xl mx-auto px-4 pt-5">
-        {/* ================= 0-1. 공지사항 2분할 창 ================= */}
+        {/* ================= 0-1. 공지사항 2분할 창 (원장 확인 체크박스 + 답글 포함) ================= */}
         {activeTab === 'notices' && (
           <div className="space-y-4">
             {pinnedNotices.length > 0 && (
@@ -1858,7 +1905,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                   </div>
                 </div>
 
-                <div className="p-4 bg-slate-100/80 h-[400px] overflow-y-auto space-y-3">
+                <div className="p-4 bg-slate-100/80 h-[440px] overflow-y-auto space-y-3">
                   {filteredNotices.length === 0 ? (
                     <div className="text-center py-20 text-slate-400 text-xs">
                       등록된 원장 공지사항이 없습니다.
@@ -2001,17 +2048,17 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                 )}
               </div>
 
-              {/* [오른쪽 창] 전체 소통 · 전달 채팅방 */}
+              {/* [오른쪽 창] 전체 소통 · 실시간 전달방 (원장 확인 체크박스 + 답글 기능 포함) */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <MessageSquare className="w-4 h-4 text-indigo-200" />
                     <span className="font-bold text-sm">선생님 소통 · 실시간 전달방</span>
                   </div>
-                  <span className="text-[11px] text-indigo-100">새 교재 · 완료 · 결석 등 자유 공유</span>
+                  <span className="text-[11px] text-indigo-100">원장 확인 체크 · 답글 지원</span>
                 </div>
 
-                <div className="p-4 bg-[#e9eef5] h-[400px] overflow-y-auto space-y-3">
+                <div className="p-4 bg-[#e9eef5] h-[440px] overflow-y-auto space-y-3.5">
                   {staffChats.length === 0 ? (
                     <div className="text-center py-20 text-slate-500 text-xs">
                       새 교재 배정, 교재 완료, 학생 결석 등 전달할 내용을 자유롭게 적어주세요.
@@ -2019,6 +2066,10 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                   ) : (
                     staffChats.map(msg => {
                       const isMine = msg.author === currentUser;
+                      const isChecked = Boolean(msg.directorChecked);
+                      const replies = msg.replies || [];
+                      const isReplyBoxOpen = openReplyId === msg.id;
+
                       const tagStyle =
                         msg.tag === '새교재'
                           ? 'bg-orange-500 text-white'
@@ -2033,6 +2084,7 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                           key={msg.id}
                           className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                         >
+                          {/* 작성자 + 말머리 */}
                           <div className="flex items-center gap-1.5 mb-1 px-1">
                             <span className="text-xs font-extrabold text-slate-800">{msg.author}</span>
                             {msg.tag && (
@@ -2042,7 +2094,8 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                             )}
                           </div>
 
-                          <div className={`flex items-end gap-1.5 max-w-[90%] ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+                          {/* 말풍선 + 시간/삭제 */}
+                          <div className={`flex items-end gap-1.5 max-w-[92%] ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
                             <div
                               className={`rounded-2xl px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border ${
                                 isMine
@@ -2067,12 +2120,120 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                               )}
                             </div>
                           </div>
+
+                          {/* 말풍선 하단 액션 바: [원장 확인 체크박스] + [답글 버튼] */}
+                          <div className={`flex items-center gap-1.5 mt-1.5 px-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
+                            {isDirector ? (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleDirectorCheck(msg)}
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-bold border flex items-center gap-1 transition-colors ${
+                                  isChecked
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                    : 'bg-white text-slate-600 border-slate-300 hover:border-emerald-500 hover:text-emerald-700'
+                                }`}
+                              >
+                                {isChecked ? (
+                                  <>
+                                    <CheckSquare className="w-3.5 h-3.5" />
+                                    원장 확인완료
+                                  </>
+                                ) : (
+                                  <>
+                                    <Square className="w-3.5 h-3.5" />
+                                    원장 확인
+                                  </>
+                                )}
+                              </button>
+                            ) : (
+                              isChecked && (
+                                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                                  <Check className="w-3 h-3" />
+                                  원장 확인완료
+                                </span>
+                              )
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => setOpenReplyId(isReplyBoxOpen ? null : msg.id)}
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border flex items-center gap-1 transition-colors ${
+                                isReplyBoxOpen
+                                  ? 'bg-slate-800 text-white border-slate-800'
+                                  : 'bg-white/90 text-slate-600 border-slate-200 hover:bg-white hover:text-indigo-600'
+                              }`}
+                            >
+                              <CornerDownRight className="w-3 h-3" />
+                              {replies.length > 0 ? `답글 (${replies.length})` : '답글'}
+                            </button>
+                          </div>
+
+                          {/* 등록된 답글 목록 */}
+                          {replies.length > 0 && (
+                            <div className={`mt-1.5 space-y-1 max-w-[88%] ${isMine ? 'pr-1' : 'pl-2'}`}>
+                              {replies.map(rep => (
+                                <div
+                                  key={rep.id}
+                                  className="bg-white/95 border border-slate-200 rounded-xl px-3 py-1.5 text-xs flex items-start justify-between gap-2 shadow-2xs"
+                                >
+                                  <div className="flex items-start gap-1.5 min-w-0">
+                                    <CornerDownRight className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
+                                    <div className="min-w-0">
+                                      <span className="font-extrabold text-indigo-700 mr-1.5">{rep.author}:</span>
+                                      <span className="text-slate-800 break-words whitespace-pre-wrap">{rep.content}</span>
+                                      <span className="text-[10px] text-slate-400 ml-1.5">
+                                        {formatNoticeTime(rep.createdAt)}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {(isDirector || rep.author === currentUser) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteChatReply(msg, rep)}
+                                      className="text-slate-400 hover:text-red-500 shrink-0 p-0.5"
+                                      title="답글 삭제"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* 답글 입력창 (답글 버튼 클릭 시 열림) */}
+                          {isReplyBoxOpen && (
+                            <form
+                              onSubmit={(e) => handleSendChatReply(e, msg)}
+                              className="mt-1.5 flex items-center gap-1.5 w-full max-w-[90%] bg-white p-1.5 rounded-xl border border-indigo-300 shadow-xs"
+                            >
+                              <CornerDownRight className="w-3.5 h-3.5 text-indigo-500 ml-1 shrink-0" />
+                              <input
+                                type="text"
+                                placeholder={`${currentUser} 이름으로 답글 입력...`}
+                                value={replyInputs[msg.id] || ''}
+                                onChange={(e) =>
+                                  setReplyInputs(prev => ({ ...prev, [msg.id]: e.target.value }))
+                                }
+                                className="flex-1 text-xs px-2 py-1 focus:outline-none"
+                                autoFocus
+                              />
+                              <button
+                                type="submit"
+                                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold shrink-0"
+                              >
+                                등록
+                              </button>
+                            </form>
+                          )}
                         </div>
                       );
                     })
                   )}
                 </div>
 
+                {/* 모두 작성 가능한 하단 입력창 */}
                 <form onSubmit={handleSendStaffChat} className="p-3 bg-white border-t border-slate-200 space-y-2 mt-auto">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[11px] font-bold text-slate-400 mr-0.5">말머리:</span>
@@ -2761,7 +2922,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
         {/* ================= 4. 일일 수업일지 (3열 카드 배치 + 한 반씩 접기/펼치기) ================= */}
         {activeTab === 'logs' && (
           <div className="space-y-5">
-            {/* 상단 모드 전환 & 입력창 접기/펼치기 바 */}
             <div className="bg-white p-2 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-2 shadow-2xs">
               <button
                 type="button"
@@ -2807,7 +2967,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </button>
             </div>
 
-            {/* 모드 A: 반별 연속 일괄 입력 (3열 카드 그리드) */}
             {showLogInputForm && logEntryMode === 'batch' && (
               <form onSubmit={handleSaveBatchLogs} className="bg-white p-4 sm:p-5 rounded-2xl border border-emerald-200 shadow-2xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3005,7 +3164,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                           </div>
                         </div>
 
-                        {/* 한 줄에 3개씩 들어가는 연속 입력 카드 그리드 */}
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                           {studentsInBatchClass.map((stu, idx) => {
                             const entry = batchEntries[stu.key] || { progress: '', attitude: '', homework: '' };
@@ -3092,7 +3250,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
               </form>
             )}
 
-            {/* 모드 B: 개별 학생 1명 입력 */}
             {showLogInputForm && logEntryMode === 'single' && (
               <form onSubmit={handleSaveDailyLog} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
                 <div className="flex items-center justify-between">
@@ -3378,7 +3535,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                         key={`grp_${group.className}`}
                         className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs"
                       >
-                        {/* 반별 접기/펼치기 헤더 바 */}
                         <button
                           type="button"
                           onClick={() => toggleCollapseLogClass(group.className)}
@@ -3399,7 +3555,6 @@ ${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}
                           </span>
                         </button>
 
-                        {/* 펼쳐졌을 때 한 줄에 3개씩 카드 그리드 */}
                         {!isCollapsed && (
                           <div className="p-3 bg-slate-50/60 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                             {group.logs.map(log => (
