@@ -335,7 +335,14 @@ export default function App() {
     const unsubLogs = onSnapshot(collection(db, LOGS_COLLECTION), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
-      list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+      // 가장 최근 날짜 + 가장 최근 입력/수정된 일지가 맨 위로 오도록 정렬
+      list.sort((a, b) => {
+        const dateCmp = (b.date || '').localeCompare(a.date || '');
+        if (dateCmp !== 0) return dateCmp;
+        const timeB = b.updatedAt || b.createdAt || 0;
+        const timeA = a.updatedAt || a.createdAt || 0;
+        return timeB - timeA;
+      });
       setDailyLogs(list);
     }, () => {});
 
@@ -1252,6 +1259,7 @@ export default function App() {
     return true;
   }), [dailyLogs, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
 
+  // 가장 최근 일지가 등록된 반이 맨 위로 오도록 그룹 정렬
   const groupedDailyLogsByClass = useMemo(() => {
     const map = new Map();
     filteredDailyLogs.forEach(log => {
@@ -1259,7 +1267,18 @@ export default function App() {
       if (!map.has(className)) map.set(className, []);
       map.get(className).push(log);
     });
-    return Array.from(map.entries()).map(([className, logs]) => ({ className, logs })).sort((a, b) => a.className.localeCompare(b.className));
+    return Array.from(map.entries())
+      .map(([className, logs]) => ({ className, logs }))
+      .sort((a, b) => {
+        const latestA = a.logs[0];
+        const latestB = b.logs[0];
+        const dateCmp = (latestB?.date || '').localeCompare(latestA?.date || '');
+        if (dateCmp !== 0) return dateCmp;
+        const timeB = latestB?.updatedAt || latestB?.createdAt || 0;
+        const timeA = latestA?.updatedAt || latestA?.createdAt || 0;
+        if (timeB !== timeA) return timeB - timeA;
+        return a.className.localeCompare(b.className);
+      });
   }, [filteredDailyLogs]);
 
   const toggleCollapseLogClass = (className) => setCollapsedLogClasses(prev => ({ ...prev, [className]: !prev[className] }));
@@ -2309,7 +2328,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 4. 일일 수업일지 ================= */}
+        {/* ================= 4. 일일 수업일지 (최신 일지 및 최신 반 그룹 맨 위 정렬) ================= */}
         {activeTab === 'logs' && (
           <div className="space-y-5">
             <div className="bg-white p-2 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-2 shadow-2xs">
