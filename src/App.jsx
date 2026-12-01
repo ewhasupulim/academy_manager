@@ -335,7 +335,6 @@ export default function App() {
     const unsubLogs = onSnapshot(collection(db, LOGS_COLLECTION), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
-      // 가장 최근 날짜 + 가장 최근 입력/수정된 일지가 맨 위로 오도록 정렬
       list.sort((a, b) => {
         const dateCmp = (b.date || '').localeCompare(a.date || '');
         if (dateCmp !== 0) return dateCmp;
@@ -375,7 +374,8 @@ export default function App() {
     const unsubMakeups = onSnapshot(collection(db, MAKEUPS_COLLECTION), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
-      list.sort((a, b) => (a.absenceDate || '').localeCompare(b.absenceDate || '') || (b.createdAt || 0) - (a.createdAt || 0));
+      // 가장 최근에 등록한 결석·보강 항목이 제일 앞에 위치하도록 정렬
+      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       setMakeups(list);
     }, () => {});
 
@@ -1259,7 +1259,6 @@ export default function App() {
     return true;
   }), [dailyLogs, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
 
-  // 가장 최근 일지가 등록된 반이 맨 위로 오도록 그룹 정렬
   const groupedDailyLogsByClass = useMemo(() => {
     const map = new Map();
     filteredDailyLogs.forEach(log => {
@@ -1993,7 +1992,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 0-2. 결석 · 보강 확인 탭 ================= */}
+        {/* ================= 0-2. 결석 · 보강 확인 탭 (최근 입력 항목이 제일 앞에 위치) ================= */}
         {activeTab === 'makeups' && (
           <div className="space-y-6">
             <form onSubmit={handleAddAbsenceMakeup} className="bg-white p-5 rounded-2xl border border-rose-200 shadow-2xs space-y-4">
@@ -2059,7 +2058,7 @@ export default function App() {
 
               <div className="flex items-center justify-between px-1">
                 <h3 className="text-sm font-extrabold text-rose-800 flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>보강 필요 / 예정 학생 ({pendingMakeups.length}명)</h3>
-                <span className="text-[11px] text-slate-400">카드를 클릭하면 상세 내용 확인 및 일정 입력</span>
+                <span className="text-[11px] text-slate-400">최근 등록순 · 카드를 클릭하면 상세 내용 확인 및 일정 입력</span>
               </div>
 
               {pendingMakeups.length === 0 ? (
@@ -2328,7 +2327,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 4. 일일 수업일지 (최신 일지 및 최신 반 그룹 맨 위 정렬) ================= */}
+        {/* ================= 4. 일일 수업일지 ================= */}
         {activeTab === 'logs' && (
           <div className="space-y-5">
             <div className="bg-white p-2 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-2 shadow-2xs">
