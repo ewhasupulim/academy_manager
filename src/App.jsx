@@ -10,7 +10,7 @@ import {
   ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
   KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
   Megaphone, Pin, Send, UserX, MessageSquare, CornerDownRight, Square,
-  CalendarDays, Printer, Wand2
+  CalendarDays, Printer, Wand2, Hourglass, Phone, School, ArrowRightCircle
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -33,6 +33,7 @@ const NOTICES_COLLECTION = 'academy_notices_v1';
 const STAFF_CHAT_COLLECTION = 'academy_staff_chat_v1';
 const MAKEUPS_COLLECTION = 'academy_makeups_v1';
 const TIMETABLE_COLLECTION = 'academy_timetables_v1';
+const WAITLIST_COLLECTION = 'academy_waitlist_v1';
 const SETTINGS_DOC = doc(db, 'academy_settings', 'auth_v1');
 
 const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
@@ -189,6 +190,7 @@ export default function App() {
   const [staffChats, setStaffChats] = useState([]);
   const [makeups, setMakeups] = useState([]);
   const [timetables, setTimetables] = useState({});
+  const [waitlist, setWaitlist] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [activeTab, setActiveTab] = useState('notices');
@@ -220,6 +222,17 @@ export default function App() {
   const [blockLabel, setBlockLabel] = useState('');
   const [blockColor, setBlockColor] = useState('pink');
   const [blockStudentsText, setBlockStudentsText] = useState('');
+
+  // 대기학생 목록 상태 (원장 전용)
+  const [waitName, setWaitName] = useState('');
+  const [waitSchool, setWaitSchool] = useState('');
+  const [waitGrade, setWaitGrade] = useState('초5');
+  const [waitPhone, setWaitPhone] = useState('');
+  const [waitNote, setWaitNote] = useState('');
+  const [editingWaitId, setEditingWaitId] = useState(null);
+  const [enrollingWaitItem, setEnrollingWaitItem] = useState(null);
+  const [enrollTeacher, setEnrollTeacher] = useState('');
+  const [enrollClass, setEnrollClass] = useState('');
 
   const [absDate, setAbsDate] = useState(getTodayStr());
   const [absGrade, setAbsGrade] = useState('전체');
@@ -379,6 +392,13 @@ export default function App() {
       setTimetables(map);
     }, () => {});
 
+    const unsubWaitlist = onSnapshot(collection(db, WAITLIST_COLLECTION), (snapshot) => {
+      const list = [];
+      snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
+      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      setWaitlist(list);
+    }, () => {});
+
     return () => {
       unsubBooks();
       unsubLogs();
@@ -388,6 +408,7 @@ export default function App() {
       unsubStaffChats();
       unsubMakeups();
       unsubTimetables();
+      unsubWaitlist();
     };
   }, []);
 
@@ -451,6 +472,99 @@ export default function App() {
     setNewDirectorPin('');
     setNewTeacherPin('');
     showToast('비밀번호가 변경되었습니다.');
+  };
+
+  // --- 대기학생 관리 및 정식 등록 전환 핸들러 (원장 전용) ---
+  const handleSaveWaitlistStudent = async (e) => {
+    e.preventDefault();
+    if (!isDirector) return;
+    const cleanName = waitName.trim();
+    if (!cleanName) return;
+
+    const payload = {
+      studentName: cleanName,
+      school: waitSchool.trim(),
+      grade: waitGrade,
+      parentPhone: waitPhone.trim(),
+      note: waitNote.trim(),
+      updatedAt: Date.now()
+    };
+
+    if (editingWaitId) {
+      await updateDoc(doc(db, WAITLIST_COLLECTION, editingWaitId), payload);
+      setEditingWaitId(null);
+      showToast(`${cleanName} 대기학생 정보가 수정되었습니다.`);
+    } else {
+      await setDoc(doc(db, WAITLIST_COLLECTION, `wait_${Date.now()}`), {
+        ...payload,
+        createdAt: Date.now()
+      });
+      showToast(`${cleanName} 학생이 대기학생 목록에 추가되었습니다.`);
+    }
+
+    setWaitName('');
+    setWaitSchool('');
+    setWaitPhone('');
+    setWaitNote('');
+  };
+
+  const handleEditWaitlistStudent = (item) => {
+    if (!isDirector) return;
+    setEditingWaitId(item.id);
+    setWaitName(item.studentName || '');
+    setWaitSchool(item.school || '');
+    setWaitGrade(item.grade || '초5');
+    setWaitPhone(item.parentPhone || '');
+    setWaitNote(item.note || '');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeleteWaitlistStudent = async (item) => {
+    if (!isDirector) return;
+    if (!window.confirm(`[${item.studentName}] 대기학생 기록을 삭제하시겠습니까?`)) return;
+    await deleteDoc(doc(db, WAITLIST_COLLECTION, item.id));
+    if (editingWaitId === item.id) setEditingWaitId(null);
+    showToast(`${item.studentName} 대기학생이 삭제되었습니다.`);
+  };
+
+  const openEnrollModal = (item) => {
+    if (!isDirector) return;
+    setEnrollingWaitItem(item);
+    setEnrollTeacher('');
+    setEnrollClass('');
+  };
+
+  const handleConfirmEnrollStudent = async (e) => {
+    e.preventDefault();
+    if (!isDirector || !enrollingWaitItem) return;
+
+    const target = enrollingWaitItem;
+    const docId = `${target.studentName}_${target.grade}`;
+
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+        studentName: target.studentName,
+        grade: target.grade,
+        school: target.school || '',
+        parentPhone: target.parentPhone || '',
+        teacher: enrollTeacher || '',
+        classTime: enrollClass.trim() || '',
+        updatedAt: Date.now()
+      }, { merge: true });
+      batch.delete(doc(db, WAITLIST_COLLECTION, target.id));
+      await batch.commit();
+
+      setEnrollingWaitItem(null);
+      setEnrollTeacher('');
+      setEnrollClass('');
+      setGradeFilter('전체');
+      setSearchQuery('');
+      setActiveTab('assign');
+      showToast(`${target.studentName}(${target.grade}) 학생이 정식 등록되어 학생 명단으로 이동했습니다.`);
+    } catch (err) {
+      alert('정식 등록 처리 중 오류가 발생했습니다.\n' + err.message);
+    }
   };
 
   // --- 시간표 관리 핸들러 ---
@@ -608,7 +722,6 @@ export default function App() {
     showToast('원장 공지가 등록되었습니다.');
   };
 
-  // 공지 말풍선 더블클릭 시 확인 이모티콘 토글
   const handleToggleNoticeReadCheck = async (notice) => {
     if (!currentUser) return;
     const currentChecked = Array.isArray(notice.checkedBy) ? notice.checkedBy : [];
@@ -785,7 +898,9 @@ export default function App() {
           grade: r.grade,
           items: [],
           assignedTeacher: studentTeachers[key]?.teacher || '',
-          classTime: studentTeachers[key]?.classTime || latestClassFromLogs[key] || ''
+          classTime: studentTeachers[key]?.classTime || latestClassFromLogs[key] || '',
+          school: studentTeachers[key]?.school || '',
+          parentPhone: studentTeachers[key]?.parentPhone || ''
         });
       }
       if (r.bookTitle && r.paymentStatus !== 'none') map.get(key).items.push(r);
@@ -799,7 +914,9 @@ export default function App() {
           grade: l.grade || '미지정',
           items: [],
           assignedTeacher: studentTeachers[key]?.teacher || '',
-          classTime: studentTeachers[key]?.classTime || l.classTime || ''
+          classTime: studentTeachers[key]?.classTime || l.classTime || '',
+          school: studentTeachers[key]?.school || '',
+          parentPhone: studentTeachers[key]?.parentPhone || ''
         });
       }
     });
@@ -812,7 +929,9 @@ export default function App() {
           grade: st.grade || '미지정',
           items: [],
           assignedTeacher: st.teacher || '',
-          classTime: st.classTime || latestClassFromLogs[key] || ''
+          classTime: st.classTime || latestClassFromLogs[key] || '',
+          school: st.school || '',
+          parentPhone: st.parentPhone || ''
         });
       }
     });
@@ -1078,7 +1197,8 @@ export default function App() {
         const bookTitle = currentCell.replace(/,$/, '');
         let parsedPrice = 15000;
         if (i + 1 < restCols.length) {
-          const digitsOnly = restCols[i + 1].replace(/[,원\s]/g, '');
+          const nextCell = restCols[i + 1];
+          const digitsOnly = nextCell.replace(/[,원\s]/g, '');
           if (digitsOnly.length > 0 && /^\d+$/.test(digitsOnly)) {
             parsedPrice = parseInt(digitsOnly, 10);
             i += 2;
@@ -1360,6 +1480,19 @@ export default function App() {
     return true;
   }), [allRosterStudents, gradeFilter, searchQuery, assignTeacherFilter]);
 
+  const filteredWaitlist = useMemo(() => waitlist.filter(w => {
+    if (gradeFilter !== '전체' && w.grade !== gradeFilter) return false;
+    if (searchQuery) {
+      const q = searchQuery.trim();
+      const matchName = (w.studentName || '').includes(q);
+      const matchSchool = (w.school || '').includes(q);
+      const matchNote = (w.note || '').includes(q);
+      const matchPhone = (w.parentPhone || '').includes(q);
+      if (!matchName && !matchSchool && !matchNote && !matchPhone) return false;
+    }
+    return true;
+  }), [waitlist, gradeFilter, searchQuery]);
+
   const handleSaveMonthlyDraft = async (item, text) => {
     await setDoc(doc(db, REPORTS_COLLECTION, item.draftId), {
       month: reportMonth, studentName: item.studentName, grade: item.grade,
@@ -1406,6 +1539,13 @@ export default function App() {
     setGradeFilter('전체'); setSearchQuery(''); setActiveTab('students');
     setSelectedStudent({ name: studentName, grade });
   };
+
+  const selectedStudentRecords = useMemo(() => {
+    if (!selectedStudent) return [];
+    return records.filter(
+      r => r.studentName === selectedStudent.name && r.grade === selectedStudent.grade && r.bookTitle && r.paymentStatus !== 'none'
+    );
+  }, [records, selectedStudent]);
 
   if (!currentUser) {
     return (
@@ -1596,6 +1736,11 @@ export default function App() {
             <UserX className="w-4 h-4" />결석·보강 ({pendingMakeups.length})
           </button>
           {isDirector && (
+            <button onClick={() => setActiveTab('waitlist')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'waitlist' ? 'border-purple-600 text-purple-700' : 'border-transparent text-slate-500'}`}>
+              <Hourglass className="w-4 h-4" />대기학생 ({waitlist.length})
+            </button>
+          )}
+          {isDirector && (
             <button onClick={() => setActiveTab('dashboard')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'dashboard' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'}`}>
               <Clock className="w-4 h-4" />교재 수납 ({textbookRecords.length})
             </button>
@@ -1643,14 +1788,10 @@ export default function App() {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* 왼쪽: 원장 공지 (더블클릭 확인 이모티콘 포함) */}
+              {/* 왼쪽: 원장 공지 */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Megaphone className="w-4 h-4 text-amber-400" />
-                    <span className="font-bold text-sm">원장 공지 · 주간 할 일</span>
-                    <span className="text-[11px] text-amber-300/90 hidden sm:inline">· 말풍선 더블클릭 확인</span>
-                  </div>
+                  <div className="flex items-center gap-2"><Megaphone className="w-4 h-4 text-amber-400" /><span className="font-bold text-sm">원장 공지 · 주간 할 일</span></div>
                   <div className="flex items-center gap-1">
                     {['전체', '이번주', '고정'].map(f => (
                       <button key={f} type="button" onClick={() => setNoticeFilter(f)} className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${noticeFilter === f ? 'bg-amber-400 text-slate-900' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
@@ -2181,6 +2322,219 @@ export default function App() {
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* ================= 0-3. 대기학생 목록 탭 (원장 전용) ================= */}
+        {isDirector && activeTab === 'waitlist' && (
+          <div className="space-y-5">
+            <form onSubmit={handleSaveWaitlistStudent} className="bg-white p-5 rounded-2xl border border-purple-200 shadow-2xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base">
+                  <UserPlus className="w-5 h-5 text-purple-600" />
+                  {editingWaitId ? '대기학생 정보 수정' : '신규 대기학생 등록 (원장 전용)'}
+                </h2>
+                {editingWaitId ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingWaitId(null);
+                      setWaitName('');
+                      setWaitSchool('');
+                      setWaitPhone('');
+                      setWaitNote('');
+                    }}
+                    className="text-xs text-slate-500 underline"
+                  >
+                    수정 취소
+                  </button>
+                ) : (
+                  <span className="text-xs text-slate-500">
+                    등록 확정 시 카드의 [정식 등록] 버튼을 누르면 대기 목록에서 사라지고 학생 명단으로 바로 이동합니다
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">학생 이름 *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="예: 김하늘"
+                    value={waitName}
+                    onChange={(e) => setWaitName(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">학교</label>
+                  <input
+                    type="text"
+                    placeholder="예: 상동초, 부천중"
+                    value={waitSchool}
+                    onChange={(e) => setWaitSchool(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">학년</label>
+                  <select
+                    value={waitGrade}
+                    onChange={(e) => setWaitGrade(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
+                  >
+                    {grades.filter(g => g !== '전체').map(g => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">학부모 전화번호</label>
+                  <input
+                    type="tel"
+                    placeholder="예: 010-1234-5678"
+                    value={waitPhone}
+                    onChange={(e) => setWaitPhone(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">내용 (상담 내역 · 희망 요일/시간 · 학습 수준 등)</label>
+                <textarea
+                  rows={2}
+                  placeholder="예: 월수금 3시 타임 대기 희망 / 현재 연산 위주 학습 중, 1월 개강 시 합류 예정"
+                  value={waitNote}
+                  onChange={(e) => setWaitNote(e.target.value)}
+                  className="w-full p-2.5 border border-slate-300 rounded-lg text-sm"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 rounded-xl text-sm shadow-xs"
+              >
+                {editingWaitId ? '수정 내용 저장하기' : '대기학생 목록에 추가하기'}
+              </button>
+            </form>
+
+            <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="학생 이름, 학교, 전화번호 또는 내용 검색..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div className="flex items-center gap-1 overflow-x-auto">
+                {grades.map((g) => (
+                  <button
+                    key={`wait_f_${g}`}
+                    type="button"
+                    onClick={() => setGradeFilter(g)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                      gradeFilter === g ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredWaitlist.length === 0 ? (
+              <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">
+                현재 등록된 대기학생이 없습니다.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {filteredWaitlist.map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-white p-4 rounded-2xl border border-purple-200/90 shadow-2xs flex flex-col justify-between gap-3 hover:border-purple-400 transition-all"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <span className="font-extrabold text-base text-slate-900 truncate">{item.studentName}</span>
+                          <span className="text-xs font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800">
+                            {item.grade}
+                          </span>
+                          {item.school && (
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 flex items-center gap-1">
+                              <School className="w-3 h-3 text-slate-500" />
+                              {item.school}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleEditWaitlistStudent(item)}
+                            className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg"
+                            title="수정"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteWaitlistStudent(item)}
+                            className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg"
+                            title="삭제"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {item.parentPhone && (
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                          <Phone className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                          <span>{item.parentPhone}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(item.parentPhone);
+                              showToast('전화번호가 복사되었습니다.');
+                            }}
+                            className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 underline ml-1"
+                          >
+                            복사
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/70 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed min-h-[54px]">
+                        {item.note || '기록된 상담 내용이 없습니다.'}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-slate-400">
+                        접수: {formatNoticeTime(item.createdAt)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openEnrollModal(item)}
+                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-2xs"
+                      >
+                        <ArrowRightCircle className="w-4 h-4" />
+                        정식 등록 (명단 이동)
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -2823,6 +3177,7 @@ export default function App() {
                       {stu.studentName}
                     </button>
                     <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">{stu.grade}</span>
+                    {stu.school && <span className="text-xs font-medium px-2 py-0.5 rounded bg-purple-50 text-purple-700">{stu.school}</span>}
                     {stu.assignedTeacher ? <span className="text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">담당: {stu.assignedTeacher}</span> : <span className="text-xs text-slate-400">미배정</span>}
                     {isDirector ? (
                       <input type="text" key={`cls_${stu.key}_${stu.classTime}`} defaultValue={stu.classTime || ''} placeholder="반 입력 (예: 월수금3)" onBlur={(e) => { if (e.target.value.trim() !== (stu.classTime || '')) handleUpdateStudentClass(stu.studentName, stu.grade, e.target.value); }} className="w-28 px-2 py-1 text-xs font-semibold bg-emerald-50/50 border border-emerald-200 rounded-lg text-emerald-900 placeholder:text-slate-400" />
@@ -2862,16 +3217,235 @@ export default function App() {
         )}
       </main>
 
-      {/* 시간표 블록 추가/수정 모달 */}
-      {isDirector && showBlockModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowBlockModal(false)}>
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+      {/* 대기학생 -> 정식 학생 전환 모달 (원장 전용) */}
+      {isDirector && enrollingWaitItem && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setEnrollingWaitItem(null)}>
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pb-2.5 border-b border-slate-200">
               <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-1.5">
-                <CalendarDays className="w-4 h-4 text-indigo-600" />
-                {ttTeacher} 시간표 블록 {editingBlockId ? '수정' : '추가'}
+                <ArrowRightCircle className="w-5 h-5 text-emerald-600" />
+                정식 학생 명단으로 전환
               </h3>
-              <button type="button" onClick={() => setShowBlockModal(false)} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
+              <button type="button" onClick={() => setEnrollingWaitItem(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-xs space-y-1">
+              <div className="font-extrabold text-sm text-slate-900">
+                {enrollingWaitItem.studentName} ({enrollingWaitItem.grade})
+                {enrollingWaitItem.school ? ` · ${enrollingWaitItem.school}` : ''}
+              </div>
+              {enrollingWaitItem.parentPhone && (
+                <div className="text-slate-600">연락처: {enrollingWaitItem.parentPhone}</div>
+              )}
+              <div className="text-purple-800 font-semibold pt-1">
+                확인 시 대기 목록에서 사라지고 [학생 등록·배정] 명단으로 바로 이동합니다.
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmEnrollStudent} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">담당 선생님 지정 (선택)</label>
+                <select
+                  value={enrollTeacher}
+                  onChange={(e) => setEnrollTeacher(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
+                >
+                  <option value="">미배정 (나중에 지정)</option>
+                  {STAFF_LIST.map(st => <option key={st} value={st}>{st}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">반 지정 (선택)</label>
+                <input
+                  type="text"
+                  placeholder="예: 월수금3, 화목4:30"
+                  value={enrollClass}
+                  onChange={(e) => setEnrollClass(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                />
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEnrollingWaitItem(null)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs shadow-xs"
+                >
+                  정식 등록 확정
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 결석·보강 상세 및 일정 수정 모달 */}
+      {selectedMakeup && (() => {
+        const draft = getMakeupDraftFields(selectedMakeup);
+        return (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setSelectedMakeup(null)}>
+            <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div>
+                  <h3 className="font-extrabold text-lg text-slate-900">
+                    {selectedMakeup.studentName} <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 ml-1">{selectedMakeup.grade}</span>
+                  </h3>
+                  <p className="text-xs text-rose-600 font-semibold mt-0.5">
+                    결석일: {selectedMakeup.absenceDate || '-'}{selectedMakeup.absenceReason ? ` · 사유: ${selectedMakeup.absenceReason}` : ''}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setSelectedMakeup(null)} className="text-slate-400 hover:text-slate-700">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">보강 일시</label>
+                  <input
+                    type="text"
+                    placeholder="예: 12/3(목) 4:30"
+                    value={draft.makeupDateTime}
+                    onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupDateTime', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">보강 담당 선생님</label>
+                  <select
+                    value={draft.makeupTeacher}
+                    onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupTeacher', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
+                  >
+                    {STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">보강 내용</label>
+                  <textarea
+                    rows={3}
+                    placeholder="보강 진도나 클리닉 내용을 입력하세요"
+                    value={draft.makeupContent}
+                    onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupContent', e.target.value)}
+                    className="w-full p-2.5 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => handleDeleteMakeup(selectedMakeup.id)}
+                  className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold"
+                >
+                  삭제
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSaveMakeupSchedule(selectedMakeup)}
+                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold"
+                  >
+                    일정 저장
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCompleteMakeup(selectedMakeup)}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1"
+                  >
+                    <Check className="w-3.5 h-3.5" />보강 완료
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 학생별 교재 상세 모달 */}
+      {selectedStudent && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setSelectedStudent(null)}>
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl max-h-[85vh] overflow-y-auto space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div>
+                <h3 className="font-extrabold text-lg text-slate-900">
+                  {selectedStudent.name} <span className="text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 ml-1">{selectedStudent.grade}</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">교재 진행 상태 및 수납 내역</p>
+              </div>
+              <button type="button" onClick={() => setSelectedStudent(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {selectedStudentRecords.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">등록된 교재 내역이 없습니다.</div>
+            ) : (
+              <div className="space-y-2.5">
+                {selectedStudentRecords.map(bk => {
+                  const isPaid = bk.paymentStatus === 'paid';
+                  const isCompleted = bk.studyStatus === 'completed';
+                  return (
+                    <div key={bk.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className={`font-bold text-sm ${isCompleted ? 'line-through text-slate-400' : 'text-slate-900'}`}>
+                          {bk.bookTitle}
+                        </div>
+                        {isDirector && (
+                          <div className="text-xs text-slate-500 mt-0.5">
+                            교재비: <strong>{(Number(bk.price) || 0).toLocaleString()}원</strong>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => toggleStudyStatus(bk)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                            isCompleted ? 'bg-slate-200 text-slate-700 border-slate-300' : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                          }`}
+                        >
+                          {isCompleted ? '완료됨 (진행으로)' : '진행중 (완료로)'}
+                        </button>
+                        {isDirector && (
+                          <button
+                            type="button"
+                            onClick={() => togglePaymentStatus(bk)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                              isPaid ? 'bg-amber-300 text-amber-950' : 'bg-orange-500 text-white'
+                            }`}
+                          >
+                            {isPaid ? '입금완료' : '입금대기'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 시간표 블록 추가/수정 모달 (원장 전용) */}
+      {isDirector && showBlockModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowBlockModal(false)}>
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-200">
+              <h3 className="font-extrabold text-base text-slate-900">
+                {editingBlockId ? '수업 블록 수정' : '새 수업 블록 추가'} ({ttTeacher})
+              </h3>
+              <button type="button" onClick={() => setShowBlockModal(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
             <form onSubmit={handleSaveTimetableBlock} className="space-y-3.5">
@@ -2882,14 +3456,15 @@ export default function App() {
                     const active = blockDays.includes(d.key);
                     return (
                       <button
-                        key={`sel_day_${d.key}`}
+                        key={d.key}
                         type="button"
                         onClick={() => {
-                          if (active) setBlockDays(blockDays.filter(x => x !== d.key));
-                          else setBlockDays([...blockDays, d.key]);
+                          setBlockDays(prev =>
+                            prev.includes(d.key) ? prev.filter(k => k !== d.key) : [...prev, d.key]
+                          );
                         }}
-                        className={`py-2 rounded-lg text-xs font-extrabold border transition-colors ${
-                          active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'
+                        className={`py-2 rounded-lg text-xs font-bold border ${
+                          active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-700 border-slate-200'
                         }`}
                       >
                         {d.ko}
@@ -2899,14 +3474,26 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">수업 시간</label>
-                  <input type="text" placeholder="예: 3:00-4:20" value={blockTimeStr} onChange={(e) => setBlockTimeStr(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold" />
+                  <label className="block text-xs font-bold text-slate-600 mb-1">시간대</label>
+                  <input
+                    type="text"
+                    placeholder="예: 3:00-4:20"
+                    value={blockTimeStr}
+                    onChange={(e) => setBlockTimeStr(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold"
+                  />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">학년/반 메모 (선택)</label>
-                  <input type="text" placeholder="예: 초4, 중1" value={blockLabel} onChange={(e) => setBlockLabel(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+                  <label className="block text-xs font-bold text-slate-600 mb-1">학년·구분 라벨 (선택)</label>
+                  <input
+                    type="text"
+                    placeholder="예: 중1, 초5"
+                    value={blockLabel}
+                    onChange={(e) => setBlockLabel(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
                 </div>
               </div>
 
@@ -2918,164 +3505,114 @@ export default function App() {
                       key={c.key}
                       type="button"
                       onClick={() => setBlockColor(c.key)}
-                      className={`px-2.5 py-2 rounded-lg text-xs font-bold border flex items-center gap-1.5 ${c.bg} ${c.text} ${
-                        blockColor === c.key ? 'ring-2 ring-slate-900 border-slate-900' : c.border
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 ${
+                        blockColor === c.key ? 'border-slate-900 ring-2 ring-slate-900/20 bg-slate-50' : 'border-slate-200 bg-white'
                       }`}
                     >
-                      <span className={`w-2.5 h-2.5 rounded-full ${c.dot}`}></span>
-                      {c.label}
+                      <span className={`w-3 h-3 rounded-full ${c.dot}`} />
+                      <span>{c.label}</span>
                     </button>
                   ))}
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-slate-600">학생 명단 (줄바꿈으로 정렬)</label>
-                  <span className="text-[10px] text-slate-400">아래 이름 클릭 시 자동 추가</span>
-                </div>
-                <textarea rows={4} placeholder={`새봄, 서호\n선우, 서현, 다연`} value={blockStudentsText} onChange={(e) => setBlockStudentsText(e.target.value)} className="w-full p-2.5 border border-slate-300 rounded-lg text-sm leading-relaxed" />
-
-                <div className="mt-1.5 p-2 bg-slate-50 rounded-lg border border-slate-200 max-h-24 overflow-y-auto flex flex-wrap gap-1">
-                  {allRosterStudents.filter(s => s.assignedTeacher === ttTeacher).map(stu => (
-                    <button
-                      key={`tt_pick_${stu.key}`}
-                      type="button"
-                      onClick={() => {
-                        const cur = blockStudentsText.trim();
-                        setBlockStudentsText(cur ? `${cur}, ${stu.studentName}` : stu.studentName);
-                      }}
-                      className="px-2 py-0.5 rounded bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700"
-                    >
-                      +{stu.studentName}
-                    </button>
-                  ))}
-                </div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">수강 학생 명단</label>
+                <textarea
+                  rows={3}
+                  placeholder="예: 손아윤, 박세은, 박은비"
+                  value={blockStudentsText}
+                  onChange={(e) => setBlockStudentsText(e.target.value)}
+                  className="w-full p-2.5 border border-slate-300 rounded-lg text-sm"
+                />
               </div>
 
-              <div className="flex gap-2 pt-2 border-t border-slate-100">
-                <button type="submit" className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs">저장하기</button>
-                {editingBlockId && (
-                  <button type="button" onClick={() => handleDeleteTimetableBlock(editingBlockId)} className="px-3.5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-xl text-xs font-bold">삭제</button>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                {editingBlockId ? (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTimetableBlock(editingBlockId)}
+                    className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold"
+                  >
+                    블록 삭제
+                  </button>
+                ) : (
+                  <div />
                 )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowBlockModal(false)}
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold"
+                  >
+                    저장하기
+                  </button>
+                </div>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* 결석·보강 상세 모달 */}
-      {selectedMakeup && (() => {
-        const draft = getMakeupDraftFields(selectedMakeup);
-        return (
-          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setSelectedMakeup(null)}>
-            <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-lg font-extrabold text-slate-900">{selectedMakeup.studentName}</h3>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">{selectedMakeup.grade}</span>
-                  <span className="text-xs font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-800">결석일: {selectedMakeup.absenceDate}</span>
-                </div>
-                <button type="button" onClick={() => setSelectedMakeup(null)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"><X className="w-5 h-5" /></button>
-              </div>
-              {selectedMakeup.absenceReason && <div className="px-3 py-2 rounded-xl bg-rose-50/70 border border-rose-200 text-xs text-rose-900"><strong>결석 사유:</strong> {selectedMakeup.absenceReason}</div>}
-              <div className="space-y-3">
-                <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 시간 (날짜 · 시간)</label><input type="text" placeholder="예: 12/4(금) 5시" value={draft.makeupDateTime} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupDateTime', e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold" /></div>
-                <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 담당 선생님</label><select value={draft.makeupTeacher} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupTeacher', e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold bg-white">{STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
-                <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 내용</label><textarea rows={3} placeholder="보강할 교재, 단원, 테스트 등 상세 내용 입력" value={draft.makeupContent} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupContent', e.target.value)} className="w-full p-3 border border-slate-300 rounded-lg text-sm" /></div>
-              </div>
-              <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => handleSaveMakeupSchedule(selectedMakeup)} className="py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold">일정 저장하기</button>
-                  <button type="button" onClick={() => handleCompleteMakeup(selectedMakeup)} className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1"><CheckCircle2 className="w-4 h-4" />보강 완료 (없애기)</button>
-                </div>
-                <button type="button" onClick={() => handleDeleteMakeup(selectedMakeup.id)} className="w-full py-2 text-xs font-semibold text-red-500 hover:bg-red-50 rounded-lg">기록 영구 삭제</button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* 원장 비밀번호 변경 모달 */}
+      {/* 비밀번호 변경 모달 (원장 전용) */}
       {isDirector && showPinModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-indigo-600" />접속 비밀번호 변경</h3>
-              <button onClick={() => setShowPinModal(false)} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowPinModal(false)}>
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-200">
+              <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-1.5">
+                <KeyRound className="w-4 h-4 text-indigo-600" />
+                접속 비밀번호 변경
+              </h3>
+              <button type="button" onClick={() => setShowPinModal(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
             </div>
-            <form onSubmit={handleSavePins} className="space-y-3">
-              <div><label className="block text-xs font-bold text-slate-600 mb-1">원장 비밀번호 (현재: {pins.directorPin})</label><input type="text" placeholder="새 원장 비밀번호" value={newDirectorPin} onChange={(e) => setNewDirectorPin(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
-              <div><label className="block text-xs font-bold text-slate-600 mb-1">선생님 공용 비밀번호 (현재: {pins.teacherPin})</label><input type="text" placeholder="새 선생님 비밀번호" value={newTeacherPin} onChange={(e) => setNewTeacherPin(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
-              <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-lg text-sm">비밀번호 저장하기</button>
-            </form>
-          </div>
-        </div>
-      )}
 
-      {/* 학생별 교재 상세 모달 */}
-      {selectedStudent && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-bold text-slate-900">{selectedStudent.name}</h3>
-                <span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">{selectedStudent.grade}</span>
+            <form onSubmit={handleSavePins} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">새 원장 비밀번호 (현재: {pins.directorPin})</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="변경할 원장 PIN 입력"
+                  value={newDirectorPin}
+                  onChange={(e) => setNewDirectorPin(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold"
+                />
               </div>
-              <button onClick={() => setSelectedStudent(null)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"><X className="w-5 h-5" /></button>
-            </div>
-            {(() => {
-              const studentBooks = textbookRecords.filter(r => r.studentName === selectedStudent.name && r.grade === selectedStudent.grade);
-              const usingList = studentBooks.filter(r => r.studyStatus === 'using');
-              const doneList = studentBooks.filter(r => r.studyStatus === 'completed');
-              return (
-                <div className="mt-4 space-y-5">
-                  <div>
-                    <h4 className="text-xs font-bold text-indigo-600 uppercase tracking-wider mb-2">현재 사용 중인 교재 ({usingList.length}권)</h4>
-                    {usingList.length === 0 ? (
-                      <p className="text-xs text-slate-400 py-3 bg-slate-50 rounded-lg text-center">현재 사용 중인 교재가 없습니다.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {usingList.map(book => (
-                          <div key={book.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
-                            <div>
-                              <div className="font-semibold text-sm text-slate-900">{book.bookTitle}</div>
-                              {isDirector && (
-                                <div className="flex items-center gap-2 mt-1">
-                                  <button onClick={() => togglePaymentStatus(book)} className={`text-[11px] font-bold px-2 py-0.5 rounded ${book.paymentStatus === 'paid' ? 'bg-amber-300 text-amber-950' : 'bg-orange-500 text-white'}`}>
-                                    {book.paymentStatus === 'paid' ? '입금완료(노랑)' : '입금대기(주황)'}
-                                  </button>
-                                  <span className="text-xs text-slate-500">{book.price?.toLocaleString()}원</span>
-                                </div>
-                              )}
-                            </div>
-                            <button onClick={() => toggleStudyStatus(book)} className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">사용완료 처리</button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">사용 완료한 교재 이력 ({doneList.length}권)</h4>
-                    {doneList.length === 0 ? (
-                      <p className="text-xs text-slate-400 py-3 bg-slate-50 rounded-lg text-center">완료된 교재 이력이 없습니다.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {doneList.map(book => (
-                          <div key={book.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                            <div>
-                              <div className="font-medium text-sm text-slate-600 line-through">{book.bookTitle}</div>
-                              {isDirector && <span className="text-[11px] text-slate-400">{book.paymentStatus === 'paid' ? '입금완료' : '미입금'}</span>}
-                            </div>
-                            <button onClick={() => toggleStudyStatus(book)} className="text-xs text-indigo-600 hover:underline font-medium">다시 사용중으로</button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">새 선생님 공통 비밀번호 (현재: {pins.teacherPin})</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="변경할 선생님 PIN 입력"
+                  value={newTeacherPin}
+                  onChange={(e) => setNewTeacherPin(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold"
+                />
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPinModal(false)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold"
+                >
+                  비밀번호 저장
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
