@@ -210,7 +210,6 @@ export default function App() {
   const [replyInputs, setReplyInputs] = useState({});
   const staffChatContainerRef = useRef(null);
 
-  // 시간표 탭 상태
   const [ttTeacher, setTtTeacher] = useState('원장');
   const [ttTitleEdit, setTtTitleEdit] = useState('');
   const [ttShowSat, setTtShowSat] = useState(false);
@@ -222,7 +221,6 @@ export default function App() {
   const [blockColor, setBlockColor] = useState('pink');
   const [blockStudentsText, setBlockStudentsText] = useState('');
 
-  // 결석·보강 탭 상태
   const [absDate, setAbsDate] = useState(getTodayStr());
   const [absGrade, setAbsGrade] = useState('전체');
   const [absStudentName, setAbsStudentName] = useState('');
@@ -235,20 +233,17 @@ export default function App() {
   const [showCompletedMakeups, setShowCompletedMakeups] = useState(false);
   const [selectedMakeup, setSelectedMakeup] = useState(null);
 
-  // 교재 등록 상태
   const [newStudentName, setNewStudentName] = useState('');
   const [newGrade, setNewGrade] = useState('초5');
   const [newBookTitle, setNewBookTitle] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [pasteText, setPasteText] = useState('');
 
-  // 신규 학생 등록 상태
   const [regStudentName, setRegStudentName] = useState('');
   const [regStudentGrade, setRegStudentGrade] = useState('초5');
   const [regStudentTeacher, setRegStudentTeacher] = useState('');
   const [regStudentClass, setRegStudentClass] = useState('');
 
-  // 일일 수업일지 상태
   const [logEntryMode, setLogEntryMode] = useState('batch');
   const [showLogInputForm, setShowLogInputForm] = useState(true);
   const [collapsedLogClasses, setCollapsedLogClasses] = useState({});
@@ -374,7 +369,6 @@ export default function App() {
     const unsubMakeups = onSnapshot(collection(db, MAKEUPS_COLLECTION), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
-      // 가장 최근에 등록한 결석·보강 항목이 제일 앞에 위치하도록 정렬
       list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       setMakeups(list);
     }, () => {});
@@ -607,10 +601,30 @@ export default function App() {
       isPinned: noticeCategory === 'pinned',
       content: noticeText.trim(),
       author: currentUser,
+      checkedBy: [],
       createdAt: Date.now()
     });
     setNoticeText('');
     showToast('원장 공지가 등록되었습니다.');
+  };
+
+  // 공지 말풍선 더블클릭 시 확인 이모티콘 토글
+  const handleToggleNoticeReadCheck = async (notice) => {
+    if (!currentUser) return;
+    const currentChecked = Array.isArray(notice.checkedBy) ? notice.checkedBy : [];
+    const alreadyChecked = currentChecked.includes(currentUser);
+    const nextChecked = alreadyChecked
+      ? currentChecked.filter((name) => name !== currentUser)
+      : [...currentChecked, currentUser];
+
+    await updateDoc(doc(db, NOTICES_COLLECTION, notice.id), {
+      checkedBy: nextChecked
+    });
+    showToast(
+      alreadyChecked
+        ? '공지 확인 표시가 취소되었습니다.'
+        : `✅ ${currentUser} 공지 확인 표시되었습니다.`
+    );
   };
 
   const handleToggleNoticePin = async (notice) => {
@@ -1629,10 +1643,14 @@ export default function App() {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* 왼쪽: 원장 공지 */}
+              {/* 왼쪽: 원장 공지 (더블클릭 확인 이모티콘 포함) */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2"><Megaphone className="w-4 h-4 text-amber-400" /><span className="font-bold text-sm">원장 공지 · 주간 할 일</span></div>
+                  <div className="flex items-center gap-2">
+                    <Megaphone className="w-4 h-4 text-amber-400" />
+                    <span className="font-bold text-sm">원장 공지 · 주간 할 일</span>
+                    <span className="text-[11px] text-amber-300/90 hidden sm:inline">· 말풍선 더블클릭 확인</span>
+                  </div>
                   <div className="flex items-center gap-1">
                     {['전체', '이번주', '고정'].map(f => (
                       <button key={f} type="button" onClick={() => setNoticeFilter(f)} className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${noticeFilter === f ? 'bg-amber-400 text-slate-900' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
@@ -1642,13 +1660,16 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="p-4 bg-slate-100/80 h-[440px] overflow-y-auto space-y-3">
+                <div className="p-4 bg-slate-100/80 h-[440px] overflow-y-auto space-y-3.5">
                   {filteredNotices.length === 0 ? (
                     <div className="text-center py-20 text-slate-400 text-xs">등록된 원장 공지사항이 없습니다.</div>
                   ) : (
                     filteredNotices.map(item => {
                       const isWeekly = item.category === 'weekly';
                       const isPinned = item.isPinned;
+                      const checkedList = Array.isArray(item.checkedBy) ? item.checkedBy : [];
+                      const amIChecked = checkedList.includes(currentUser);
+
                       return (
                         <div key={item.id} className="flex flex-col items-start">
                           <div className="flex items-center gap-1.5 mb-1 px-1">
@@ -1657,8 +1678,19 @@ export default function App() {
                             {isWeekly && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">이번주 할일</span>}
                             {!isPinned && !isWeekly && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200">공지</span>}
                           </div>
+
                           <div className="flex items-end gap-1.5 max-w-full">
-                            <div className={`rounded-2xl rounded-tl-xs px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border ${isPinned ? 'bg-amber-50 border-amber-300 text-slate-900' : isWeekly ? 'bg-white border-indigo-200 text-slate-900' : 'bg-white border-slate-200 text-slate-800'}`}>
+                            <div
+                              onDoubleClick={() => handleToggleNoticeReadCheck(item)}
+                              title="더블클릭하면 ✅ 확인 표시가 됩니다"
+                              className={`rounded-2xl rounded-tl-xs px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border select-none cursor-pointer transition-all ${
+                                isPinned
+                                  ? 'bg-amber-50 border-amber-300 text-slate-900 hover:border-amber-400'
+                                  : isWeekly
+                                    ? 'bg-white border-indigo-200 text-slate-900 hover:border-indigo-400'
+                                    : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
+                              }`}
+                            >
                               {item.content}
                             </div>
                             <div className="flex flex-col items-start gap-0.5 shrink-0 pb-0.5">
@@ -1670,6 +1702,21 @@ export default function App() {
                                 </div>
                               )}
                             </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 flex-wrap mt-1 px-1">
+                            {checkedList.map((staffName) => (
+                              <span
+                                key={`${item.id}_chk_${staffName}`}
+                                className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-2xs"
+                              >
+                                <span>✅</span>
+                                <span>{staffName}</span>
+                              </span>
+                            ))}
+                            <span className="text-[10px] text-slate-400 ml-0.5">
+                              {amIChecked ? '(더블클릭 취소)' : '(더블클릭 확인)'}
+                            </span>
                           </div>
                         </div>
                       );
@@ -1690,7 +1737,9 @@ export default function App() {
                     </div>
                   </form>
                 ) : (
-                  <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 text-center mt-auto">원장님 공지 전용 창입니다. 전달사항은 오른쪽 소통방을 이용해 주세요.</div>
+                  <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 text-center mt-auto">
+                    공지를 확인하셨다면 위 공지 말풍선을 <strong>더블클릭</strong>해 주세요 (✅ 표시됨)
+                  </div>
                 )}
               </div>
 
@@ -1992,7 +2041,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 0-2. 결석 · 보강 확인 탭 (최근 입력 항목이 제일 앞에 위치) ================= */}
+        {/* ================= 0-2. 결석 · 보강 확인 탭 ================= */}
         {activeTab === 'makeups' && (
           <div className="space-y-6">
             <form onSubmit={handleAddAbsenceMakeup} className="bg-white p-5 rounded-2xl border border-rose-200 shadow-2xs space-y-4">
