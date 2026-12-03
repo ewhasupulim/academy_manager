@@ -368,8 +368,8 @@ export default function App() {
     const unsubNotices = onSnapshot(collection(db, NOTICES_COLLECTION), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
-      // 가장 최근 공지가 먼저 보이도록 내림차순 정렬
-      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      // 오른쪽과 동일하게 오래된 글 위 → 가장 최근 글이 제일 아래에 오도록 시간순 정렬
+      list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       setNotices(list);
     }, () => {});
 
@@ -413,25 +413,26 @@ export default function App() {
     };
   }, []);
 
+  // 왼쪽 원장 공지란과 오른쪽 실시간 전달방 모두 제일 아래쪽(최근 글)이 보이도록 자동 스크롤
   useEffect(() => {
     if (activeTab === 'notices' && !loading && currentUser) {
-      if (noticeContainerRef.current) {
-        noticeContainerRef.current.scrollTop = 0;
-      }
-      const scrollToBottom = () => {
+      const scrollBothToBottom = () => {
+        if (noticeContainerRef.current) {
+          noticeContainerRef.current.scrollTop = noticeContainerRef.current.scrollHeight;
+        }
         if (staffChatContainerRef.current) {
           staffChatContainerRef.current.scrollTop = staffChatContainerRef.current.scrollHeight;
         }
       };
-      scrollToBottom();
-      const rafId = requestAnimationFrame(scrollToBottom);
-      const timerId = setTimeout(scrollToBottom, 120);
+      scrollBothToBottom();
+      const rafId = requestAnimationFrame(scrollBothToBottom);
+      const timerId = setTimeout(scrollBothToBottom, 120);
       return () => {
         cancelAnimationFrame(rafId);
         clearTimeout(timerId);
       };
     }
-  }, [staffChats, activeTab, currentUser, loading]);
+  }, [notices, staffChats, noticeFilter, activeTab, currentUser, loading]);
 
   const defaultTimetableTitle = useMemo(() => {
     const yy = String(new Date().getFullYear()).slice(2);
@@ -1162,8 +1163,7 @@ export default function App() {
         const bookTitle = currentCell.replace(/,$/, '');
         let parsedPrice = 15000;
         if (i + 1 < restCols.length) {
-          const nextCell = restCols[i + 1];
-          const digitsOnly = nextCell.replace(/[,원\s]/g, '');
+          const digitsOnly = restCols[i + 1].replace(/[,원\s]/g, '');
           if (digitsOnly.length > 0 && /^\d+$/.test(digitsOnly)) { parsedPrice = parseInt(digitsOnly, 10); i += 2; }
           else { i += 1; }
         } else { i += 1; }
@@ -1738,10 +1738,10 @@ export default function App() {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* 왼쪽: 원장 공지 (최신순 + 더블클릭 빨강 체크) */}
+              {/* 왼쪽: 원장 공지 (최근 글이 제일 아래에 위치 + 자동 스크롤 + 더블클릭 빨강 체크) */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2"><Megaphone className="w-4 h-4 text-amber-400" /><span className="font-bold text-sm">원장 공지 · 주간 할 일</span><span className="text-[11px] text-amber-300/90 hidden sm:inline">· 최근순 · 더블클릭 확인</span></div>
+                  <div className="flex items-center gap-2"><Megaphone className="w-4 h-4 text-amber-400" /><span className="font-bold text-sm">원장 공지 · 주간 할 일</span><span className="text-[11px] text-amber-300/90 hidden sm:inline">· 더블클릭 확인</span></div>
                   <div className="flex items-center gap-1">
                     {['전체', '이번주', '고정'].map(f => (
                       <button key={f} type="button" onClick={() => setNoticeFilter(f)} className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${noticeFilter === f ? 'bg-amber-400 text-slate-900' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
