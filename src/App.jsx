@@ -260,6 +260,7 @@ export default function App() {
   const [logEntryMode, setLogEntryMode] = useState('batch');
   const [showLogInputForm, setShowLogInputForm] = useState(true);
   const [collapsedLogClasses, setCollapsedLogClasses] = useState({});
+  const [collapsedLogDates, setCollapsedLogDates] = useState({});
   const [logDate, setLogDate] = useState(getTodayStr());
   const [logTeacher, setLogTeacher] = useState('원장');
   const [logClassTime, setLogClassTime] = useState('');
@@ -368,7 +369,6 @@ export default function App() {
     const unsubNotices = onSnapshot(collection(db, NOTICES_COLLECTION), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
-      // 오른쪽과 동일하게 오래된 글 위 → 가장 최근 글이 제일 아래에 오도록 시간순 정렬
       list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       setNotices(list);
     }, () => {});
@@ -413,7 +413,6 @@ export default function App() {
     };
   }, []);
 
-  // 왼쪽 원장 공지란과 오른쪽 실시간 전달방 모두 제일 아래쪽(최근 글)이 보이도록 자동 스크롤
   useEffect(() => {
     if (activeTab === 'notices' && !loading && currentUser) {
       const scrollBothToBottom = () => {
@@ -1356,15 +1355,31 @@ export default function App() {
     return true;
   }), [dailyLogs, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
 
+  // 반별 그룹 + 각 반 안에서 날짜별(최신 날짜 먼저)로 분리[cite: 8]
   const groupedDailyLogsByClass = useMemo(() => {
-    const map = new Map();
+    const classMap = new Map();
     filteredDailyLogs.forEach(log => {
       const className = (log.classTime || '').trim() || '반 미지정';
-      if (!map.has(className)) map.set(className, []);
-      map.get(className).push(log);
+      const dateKey = (log.date || '').trim() || '날짜 미지정';
+      if (!classMap.has(className)) classMap.set(className, new Map());
+      const dateMap = classMap.get(className);
+      if (!dateMap.has(dateKey)) dateMap.set(dateKey, []);
+      dateMap.get(dateKey).push(log);
     });
-    return Array.from(map.entries())
-      .map(([className, logs]) => ({ className, logs }))
+
+    return Array.from(classMap.entries())
+      .map(([className, dateMap]) => {
+        const dateGroups = Array.from(dateMap.entries())
+          .map(([dateKey, logs]) => ({
+            dateKey,
+            shortDate: dateKey.length >= 10 ? dateKey.slice(5) : dateKey,
+            logs: [...logs].sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
+          }))
+          .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+        const allLogs = dateGroups.flatMap(dg => dg.logs);
+        return { className, dateGroups, logs: allLogs };
+      })
       .sort((a, b) => {
         const latestA = a.logs[0];
         const latestB = b.logs[0];
@@ -1378,6 +1393,11 @@ export default function App() {
   }, [filteredDailyLogs]);
 
   const toggleCollapseLogClass = (className) => setCollapsedLogClasses(prev => ({ ...prev, [className]: !prev[className] }));
+
+  const toggleCollapseLogDate = (className, dateKey) => {
+    const key = `${className}__${dateKey}`;
+    setCollapsedLogDates(prev => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const handleSetAllLogClassesCollapsed = (shouldCollapse) => {
     const next = {};
@@ -1738,7 +1758,7 @@ export default function App() {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* 왼쪽: 원장 공지 (최근 글이 제일 아래에 위치 + 자동 스크롤 + 더블클릭 빨강 체크) */}
+              {/* 왼쪽: 원장 공지 */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><Megaphone className="w-4 h-4 text-amber-400" /><span className="font-bold text-sm">원장 공지 · 주간 할 일</span><span className="text-[11px] text-amber-300/90 hidden sm:inline">· 더블클릭 확인</span></div>
@@ -1819,7 +1839,7 @@ export default function App() {
                 )}
               </div>
 
-              {/* 오른쪽: 선생님 소통 실시간 전달방 (원장 체크박스 제거 + 더블클릭 빨강 체크) */}
+              {/* 오른쪽: 선생님 소통 실시간 전달방 */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-indigo-200" /><span className="font-bold text-sm">선생님 소통 · 실시간 전달방</span></div>
@@ -2345,7 +2365,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 4. 일일 수업일지 ================= */}
+        {/* ================= 4. 일일 수업일지 (반별 + 날짜별 정리) ================= */}
         {activeTab === 'logs' && (
           <div className="space-y-5">
             <div className="bg-white p-2 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-2 shadow-2xs">
@@ -2506,23 +2526,54 @@ export default function App() {
                           <span className="text-xs font-bold text-emerald-800 flex items-center gap-1">{isCollapsed ? <>펼쳐보기 <ChevronDown className="w-4 h-4" /></> : <>접어두기 <ChevronUp className="w-4 h-4" /></>}</span>
                         </button>
                         {!isCollapsed && (
-                          <div className="p-2.5 bg-slate-50/60 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2">
-                            {group.logs.map(log => (
-                              <div key={log.id} className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs flex flex-col justify-between gap-1.5">
-                                <div className="flex items-center justify-between gap-1 pb-1 border-b border-slate-100">
-                                  <div className="flex items-center gap-1 min-w-0"><span className="text-[10px] font-bold px-1 py-0.5 rounded bg-slate-800 text-white shrink-0">{log.date ? log.date.slice(5) : ''}</span><span className="font-extrabold text-xs text-slate-900 truncate">{log.studentName}</span><span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{log.grade}</span></div>
-                                  <div className="flex items-center gap-0.5 shrink-0">
-                                    <button type="button" onClick={() => handleEditDailyLog(log)} className="p-0.5 text-slate-400 hover:text-indigo-600"><Edit3 className="w-3 h-3" /></button>
-                                    <button type="button" onClick={() => handleDeleteDailyLog(log.id)} className="p-0.5 text-slate-400 hover:text-red-500"><Trash2 className="w-3 h-3" /></button>
-                                  </div>
+                          <div className="p-3 bg-slate-50/60 space-y-3.5">
+                            {group.dateGroups.map(dg => {
+                              const dateCollapseKey = `${group.className}__${dg.dateKey}`;
+                              const isDateCollapsed = Boolean(collapsedLogDates[dateCollapseKey]);
+                              return (
+                                <div key={dateCollapseKey} className="bg-white rounded-xl border border-slate-200/90 overflow-hidden">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleCollapseLogDate(group.className, dg.dateKey)}
+                                    className="w-full px-3.5 py-2 bg-slate-100/80 hover:bg-slate-100 flex items-center justify-between gap-2 text-left border-b border-slate-100"
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-xs font-extrabold px-2 py-0.5 rounded bg-slate-800 text-white">{dg.shortDate}</span>
+                                      <span className="text-xs font-bold text-slate-700">{dg.dateKey}</span>
+                                      <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">{dg.logs.length}명</span>
+                                    </div>
+                                    <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-0.5">
+                                      {isDateCollapsed ? <>펼치기 <ChevronDown className="w-3.5 h-3.5" /></> : <>접기 <ChevronUp className="w-3.5 h-3.5" /></>}
+                                    </span>
+                                  </button>
+
+                                  {!isDateCollapsed && (
+                                    <div className="p-2.5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2">
+                                      {dg.logs.map(log => (
+                                        <div key={log.id} className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs flex flex-col justify-between gap-1.5">
+                                          <div className="flex items-center justify-between gap-1 pb-1 border-b border-slate-100">
+                                            <div className="flex items-center gap-1 min-w-0">
+                                              <span className="text-[10px] font-bold px-1 py-0.5 rounded bg-slate-800 text-white shrink-0">{log.date ? log.date.slice(5) : ''}</span>
+                                              <span className="font-extrabold text-xs text-slate-900 truncate">{log.studentName}</span>
+                                              <span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{log.grade}</span>
+                                            </div>
+                                            <div className="flex items-center gap-0.5 shrink-0">
+                                              <button type="button" onClick={() => handleEditDailyLog(log)} className="p-0.5 text-slate-400 hover:text-indigo-600"><Edit3 className="w-3 h-3" /></button>
+                                              <button type="button" onClick={() => handleDeleteDailyLog(log.id)} className="p-0.5 text-slate-400 hover:text-red-500"><Trash2 className="w-3 h-3" /></button>
+                                            </div>
+                                          </div>
+                                          <div className="space-y-1 text-[11px]">
+                                            {log.progress && <div className="flex items-start gap-1"><span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1 rounded shrink-0">진도</span><span className="text-slate-800 break-words leading-snug">{log.progress}</span></div>}
+                                            {log.attitude && <div className="flex items-start gap-1"><span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-1 rounded shrink-0">태도</span><span className="text-slate-800 break-words leading-snug">{log.attitude}</span></div>}
+                                            {log.homework && <div className="flex items-start gap-1"><span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1 rounded shrink-0">숙제</span><span className="text-slate-700 break-words leading-snug">{log.homework}</span></div>}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
-                                <div className="space-y-1 text-[11px]">
-                                  {log.progress && <div className="flex items-start gap-1"><span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1 rounded shrink-0">진도</span><span className="text-slate-800 break-words leading-snug">{log.progress}</span></div>}
-                                  {log.attitude && <div className="flex items-start gap-1"><span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-1 rounded shrink-0">태도</span><span className="text-slate-800 break-words leading-snug">{log.attitude}</span></div>}
-                                  {log.homework && <div className="flex items-start gap-1"><span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1 rounded shrink-0">숙제</span><span className="text-slate-700 break-words leading-snug">{log.homework}</span></div>}
-                                </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>
