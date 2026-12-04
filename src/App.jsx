@@ -38,6 +38,35 @@ const SETTINGS_DOC = doc(db, 'academy_settings', 'auth_v1');
 
 const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
 
+const STAFF_CHAT_THEMES = {
+  '원장': {
+    bubble: 'bg-indigo-600 text-white border-indigo-600',
+    badge: 'bg-indigo-50 text-indigo-800 border-indigo-200'
+  },
+  '박수민T': {
+    bubble: 'bg-emerald-600 text-white border-emerald-600',
+    badge: 'bg-emerald-50 text-emerald-800 border-emerald-200'
+  },
+  '최유민T': {
+    bubble: 'bg-purple-600 text-white border-purple-600',
+    badge: 'bg-purple-50 text-purple-800 border-purple-200'
+  },
+  '임옥선T': {
+    bubble: 'bg-amber-600 text-white border-amber-600',
+    badge: 'bg-amber-50 text-amber-900 border-amber-200'
+  },
+  '문세영T': {
+    bubble: 'bg-rose-600 text-white border-rose-600',
+    badge: 'bg-rose-50 text-rose-800 border-rose-200'
+  }
+};
+
+const getStaffTheme = (staffName) =>
+  STAFF_CHAT_THEMES[staffName] || {
+    bubble: 'bg-slate-700 text-white border-slate-700',
+    badge: 'bg-slate-100 text-slate-800 border-slate-200'
+  };
+
 const WEEKDAYS = [
   { key: 'MON', label: 'MON', ko: '월' },
   { key: 'TUE', label: 'TUE', ko: '화' },
@@ -1355,7 +1384,6 @@ export default function App() {
     return true;
   }), [dailyLogs, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
 
-  // 반별 그룹 + 각 반 안에서 날짜별(최신 날짜 먼저)로 분리[cite: 8]
   const groupedDailyLogsByClass = useMemo(() => {
     const classMap = new Map();
     filteredDailyLogs.forEach(log => {
@@ -1809,11 +1837,17 @@ export default function App() {
                             </div>
                           </div>
                           <div className="flex items-center gap-1 flex-wrap mt-1 px-1">
-                            {checkedList.map(staffName => (
-                              <span key={`${item.id}_chk_${staffName}`} className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
-                                🟥 {staffName}
-                              </span>
-                            ))}
+                            {checkedList.map(staffName => {
+                              const checkerTheme = getStaffTheme(staffName);
+                              return (
+                                <span
+                                  key={`${item.id}_chk_${staffName}`}
+                                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-[11px] font-bold border ${checkerTheme.badge}`}
+                                >
+                                  🟥 {staffName}
+                                </span>
+                              );
+                            })}
                             <span className="text-[10px] text-slate-400 ml-0.5">{amIChecked ? '(더블클릭 취소)' : '(더블클릭 확인)'}</span>
                           </div>
                         </div>
@@ -1839,7 +1873,7 @@ export default function App() {
                 )}
               </div>
 
-              {/* 오른쪽: 선생님 소통 실시간 전달방 */}
+              {/* 오른쪽: 선생님 소통 실시간 전달방 (선생님별 말풍선 & 체크 네모 배지 색상 적용) */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-indigo-200" /><span className="font-bold text-sm">선생님 소통 · 실시간 전달방</span></div>
@@ -1852,6 +1886,7 @@ export default function App() {
                   ) : (
                     staffChats.map(msg => {
                       const isMine = msg.author === currentUser;
+                      const authorTheme = getStaffTheme(msg.author);
                       const checkedList = Array.isArray(msg.checkedBy) ? msg.checkedBy : [];
                       const amIChecked = checkedList.includes(currentUser);
                       const replies = msg.replies || [];
@@ -1867,7 +1902,7 @@ export default function App() {
                             <div
                               onDoubleClick={() => handleToggleStaffChatReadCheck(msg)}
                               title="더블클릭하면 🟥 확인 표시가 됩니다"
-                              className={`rounded-2xl px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border select-none cursor-pointer transition-all ${isMine ? 'bg-indigo-600 text-white border-indigo-600 rounded-tr-xs' : 'bg-white text-slate-900 border-slate-200 rounded-tl-xs'}`}
+                              className={`rounded-2xl ${isMine ? 'rounded-tr-xs' : 'rounded-tl-xs'} px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border select-none cursor-pointer transition-all ${authorTheme.bubble}`}
                             >
                               {msg.content}
                             </div>
@@ -1877,11 +1912,17 @@ export default function App() {
                             </div>
                           </div>
                           <div className={`flex items-center gap-1.5 flex-wrap mt-1.5 px-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
-                            {checkedList.map(staffName => (
-                              <span key={`${msg.id}_chk_${staffName}`} className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
-                                🟥 {staffName}
-                              </span>
-                            ))}
+                            {checkedList.map(staffName => {
+                              const checkerTheme = getStaffTheme(staffName);
+                              return (
+                                <span
+                                  key={`${msg.id}_chk_${staffName}`}
+                                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-[11px] font-bold border shadow-2xs ${checkerTheme.badge}`}
+                                >
+                                  🟥 {staffName}
+                                </span>
+                              );
+                            })}
                             <button type="button" onClick={() => setOpenReplyId(isReplyBoxOpen ? null : msg.id)} className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border flex items-center gap-1 ${isReplyBoxOpen ? 'bg-slate-800 text-white border-slate-800' : 'bg-white/90 text-slate-600 border-slate-200 hover:bg-white'}`}>
                               <CornerDownRight className="w-3 h-3" />{replies.length > 0 ? `답글 (${replies.length})` : '답글'}
                             </button>
