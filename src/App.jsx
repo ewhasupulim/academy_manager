@@ -40,31 +40,31 @@ const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세�
 
 const STAFF_CHAT_THEMES = {
   '원장': {
-    bubble: 'bg-indigo-600 text-white border-indigo-600',
-    badge: 'bg-indigo-50 text-indigo-800 border-indigo-200'
-  },
-  '박수민T': {
-    bubble: 'bg-emerald-600 text-white border-emerald-600',
-    badge: 'bg-emerald-50 text-emerald-800 border-emerald-200'
-  },
-  '최유민T': {
-    bubble: 'bg-purple-600 text-white border-purple-600',
-    badge: 'bg-purple-50 text-purple-800 border-purple-200'
-  },
-  '임옥선T': {
-    bubble: 'bg-amber-600 text-white border-amber-600',
-    badge: 'bg-amber-50 text-amber-900 border-amber-200'
+    bubble: 'bg-sky-200/90 text-slate-900 border-sky-300',
+    badge: 'bg-sky-100 text-sky-900 border-sky-300'
   },
   '문세영T': {
-    bubble: 'bg-rose-600 text-white border-rose-600',
-    badge: 'bg-rose-50 text-rose-800 border-rose-200'
+    bubble: 'bg-pink-200/85 text-slate-900 border-pink-300',
+    badge: 'bg-pink-100 text-pink-900 border-pink-300'
+  },
+  '박수민T': {
+    bubble: 'bg-emerald-200/85 text-slate-900 border-emerald-300',
+    badge: 'bg-emerald-100 text-emerald-900 border-emerald-300'
+  },
+  '최유민T': {
+    bubble: 'bg-purple-200/85 text-slate-900 border-purple-300',
+    badge: 'bg-purple-100 text-purple-900 border-purple-300'
+  },
+  '임옥선T': {
+    bubble: 'bg-amber-200/85 text-slate-900 border-amber-300',
+    badge: 'bg-amber-100 text-amber-900 border-amber-300'
   }
 };
 
 const getStaffTheme = (staffName) =>
   STAFF_CHAT_THEMES[staffName] || {
-    bubble: 'bg-slate-700 text-white border-slate-700',
-    badge: 'bg-slate-100 text-slate-800 border-slate-200'
+    bubble: 'bg-slate-200/85 text-slate-900 border-slate-300',
+    badge: 'bg-slate-100 text-slate-800 border-slate-300'
   };
 
 const WEEKDAYS = [
@@ -1766,7 +1766,6 @@ export default function App() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 pt-5">
-        {/* ================= 0-1. 공지사항 2분할 창 ================= */}
         {activeTab === 'notices' && (
           <div className="space-y-4">
             {pinnedNotices.length > 0 && (
@@ -1786,7 +1785,6 @@ export default function App() {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* 왼쪽: 원장 공지 */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><Megaphone className="w-4 h-4 text-amber-400" /><span className="font-bold text-sm">원장 공지 · 주간 할 일</span><span className="text-[11px] text-amber-300/90 hidden sm:inline">· 더블클릭 확인</span></div>
@@ -1873,7 +1871,6 @@ export default function App() {
                 )}
               </div>
 
-              {/* 오른쪽: 선생님 소통 실시간 전달방 (선생님별 말풍선 & 체크 네모 배지 색상 적용) */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-indigo-200" /><span className="font-bold text-sm">선생님 소통 · 실시간 전달방</span></div>
@@ -1975,7 +1972,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 0-1B. 선생님별 시간표 탭 ================= */}
         {activeTab === 'timetable' && (
           <div className="space-y-4">
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3 print:hidden">
@@ -2086,7 +2082,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 0-2. 결석 · 보강 확인 탭 ================= */}
         {activeTab === 'makeups' && (
           <div className="space-y-6">
             <form onSubmit={handleAddAbsenceMakeup} className="bg-white p-5 rounded-2xl border border-rose-200 shadow-2xs space-y-4">
@@ -2195,7 +2190,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 0-3. 대기학생 목록 탭 (원장 전용) ================= */}
         {isDirector && activeTab === 'waitlist' && (
           <div className="space-y-5">
             <form onSubmit={handleSaveWaitlistStudent} className="bg-white p-5 rounded-2xl border border-purple-200 shadow-2xs space-y-4">
@@ -2282,7 +2276,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 1. 교재 수납 현황 ================= */}
         {isDirector && activeTab === 'dashboard' && (
           <>
             <div className="grid grid-cols-2 gap-3 mb-5">
@@ -2344,7 +2337,6 @@ export default function App() {
           </>
         )}
 
-        {/* ================= 2. 학생별 교재이력 ================= */}
         {activeTab === 'students' && (
           <div className="space-y-4">
             <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-2">
@@ -2384,7 +2376,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 3. 새 교재 / 엑셀등록 ================= */}
         {isDirector && activeTab === 'add' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <form onSubmit={handleAddSingle} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
@@ -2406,7 +2397,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 4. 일일 수업일지 (반별 + 날짜별 정리) ================= */}
         {activeTab === 'logs' && (
           <div className="space-y-5">
             <div className="bg-white p-2 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-2 shadow-2xs">
@@ -2626,7 +2616,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 5. 월말 보고서 ================= */}
         {activeTab === 'report' && (
           <div className="space-y-4">
             <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
@@ -2685,7 +2674,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= 6. 학생 등록·배정 탭 ================= */}
         {activeTab === 'assign' && (
           <div className="space-y-5">
             {isDirector && (
@@ -2750,7 +2738,6 @@ export default function App() {
         )}
       </main>
 
-      {/* 대기학생 -> 정식 학생 전환 모달 */}
       {isDirector && enrollingWaitItem && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setEnrollingWaitItem(null)}>
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
@@ -2772,7 +2759,6 @@ export default function App() {
         </div>
       )}
 
-      {/* 시간표 블록 추가/수정 모달 */}
       {isDirector && showBlockModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowBlockModal(false)}>
           <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
@@ -2816,7 +2802,6 @@ export default function App() {
         </div>
       )}
 
-      {/* 결석·보강 상세 모달 */}
       {selectedMakeup && (() => {
         const draft = getMakeupDraftFields(selectedMakeup);
         return (
@@ -2844,7 +2829,6 @@ export default function App() {
         );
       })()}
 
-      {/* 비밀번호 변경 모달 */}
       {isDirector && showPinModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
@@ -2858,7 +2842,6 @@ export default function App() {
         </div>
       )}
 
-      {/* 학생별 교재 상세 모달 */}
       {selectedStudent && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 shadow-xl">
