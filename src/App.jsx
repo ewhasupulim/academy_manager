@@ -38,6 +38,30 @@ const SETTINGS_DOC = doc(db, 'academy_settings', 'auth_v1');
 
 const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
 
+const HOMEWORK_MARKS = [
+  {
+    symbol: '○',
+    label: '숙제 완성',
+    activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-2xs',
+    idleClass: 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200'
+  },
+  {
+    symbol: '△',
+    label: '마무리 미흡',
+    activeClass: 'bg-amber-500 text-white border-amber-500 shadow-2xs',
+    idleClass: 'bg-white text-amber-700 border-amber-200 hover:bg-amber-50',
+    badgeClass: 'bg-amber-50 text-amber-900 border-amber-200'
+  },
+  {
+    symbol: '✕',
+    label: '숙제 미수행',
+    activeClass: 'bg-rose-600 text-white border-rose-600 shadow-2xs',
+    idleClass: 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50',
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-200'
+  }
+];
+
 const STAFF_CHAT_THEMES = {
   '원장': {
     bubble: 'bg-sky-200/90 text-slate-900 border-sky-300',
@@ -197,6 +221,15 @@ const parseTimeRangeMinutes = (timeStr) => {
   const startMin = sh * 60 + sm;
   const endMin = Math.max(startMin + 40, eh * 60 + em);
   return { startMin, endMin };
+};
+
+const normalizeHomeworkMark = (val) => {
+  if (!val) return '';
+  const trimmed = String(val).trim();
+  if (trimmed === '○' || trimmed === 'ㅇ' || trimmed === '원' || trimmed === '완료' || trimmed === '숙제 완성') return '○';
+  if (trimmed === '△' || trimmed === '세모' || trimmed === '미흡' || trimmed === '마무리 미흡') return '△';
+  if (trimmed === '✕' || trimmed === 'X' || trimmed === 'x' || trimmed === '엑스' || trimmed === '안함' || trimmed === '숙제 미수행') return '✕';
+  return trimmed;
 };
 
 export default function App() {
@@ -1233,14 +1266,34 @@ export default function App() {
     }));
   };
 
+  const handleToggleBatchHomework = (studentKey, markSymbol) => {
+    setBatchEntries(prev => {
+      const cur = prev[studentKey] || { progress: '', attitude: '', homework: '' };
+      const currentMark = normalizeHomeworkMark(cur.homework);
+      const nextMark = currentMark === markSymbol ? '' : markSymbol;
+      return {
+        ...prev,
+        [studentKey]: { ...cur, homework: nextMark }
+      };
+    });
+  };
+
   const handleApplyCommonToBatch = () => {
-    if (!commonProgress.trim() && !commonHomework.trim()) { alert('공통으로 채울 진도 또는 숙제를 먼저 입력해 주세요.'); return; }
+    const normalizedCommonHw = normalizeHomeworkMark(commonHomework);
+    if (!commonProgress.trim() && !normalizedCommonHw) {
+      alert('공통으로 채울 진도 또는 숙제 기호(○, △, ✕)를 선택해 주세요.');
+      return;
+    }
     if (studentsInBatchClass.length === 0) return;
     setBatchEntries(prev => {
       const next = { ...prev };
       studentsInBatchClass.forEach(stu => {
         const cur = next[stu.key] || { progress: '', attitude: '', homework: '' };
-        next[stu.key] = { ...cur, progress: commonProgress.trim() || cur.progress, homework: commonHomework.trim() || cur.homework };
+        next[stu.key] = {
+          ...cur,
+          progress: commonProgress.trim() || cur.progress,
+          homework: normalizedCommonHw || cur.homework
+        };
       });
       return next;
     });
@@ -1250,7 +1303,14 @@ export default function App() {
   const handleFillPreviousLog = (stu) => {
     const prevLog = dailyLogs.find(l => l.studentName === stu.studentName && l.grade === stu.grade);
     if (!prevLog) { showToast(`${stu.studentName} 학생의 이전 일지가 없습니다.`); return; }
-    setBatchEntries(prev => ({ ...prev, [stu.key]: { progress: prevLog.progress || '', attitude: '', homework: prevLog.homework || '' } }));
+    setBatchEntries(prev => ({
+      ...prev,
+      [stu.key]: {
+        progress: prevLog.progress || '',
+        attitude: '',
+        homework: normalizeHomeworkMark(prevLog.homework)
+      }
+    }));
     showToast(`${stu.studentName} 직전 수업(${prevLog.date}) 불러오기 완료`);
   };
 
@@ -1259,17 +1319,23 @@ export default function App() {
     if (!selectedBatchClass) { alert('먼저 위에서 반을 선택해 주세요.'); return; }
     const validItems = studentsInBatchClass
       .map(stu => ({ stu, entry: batchEntries[stu.key] || { progress: '', attitude: '', homework: '' } }))
-      .filter(({ entry }) => (entry.progress || '').trim() || (entry.attitude || '').trim() || (entry.homework || '').trim());
+      .filter(({ entry }) => (entry.progress || '').trim() || (entry.attitude || '').trim() || normalizeHomeworkMark(entry.homework));
     if (validItems.length === 0) { alert('입력된 내용이 없습니다.'); return; }
 
     const batch = writeBatch(db);
     const now = Date.now();
     validItems.forEach(({ stu, entry }, idx) => {
       batch.set(doc(db, LOGS_COLLECTION, `log_${now}_${idx}`), {
-        date: logDate, teacher: logTeacher, classTime: selectedBatchClass, grade: stu.grade || '미지정',
-        studentName: stu.studentName, progress: (entry.progress || '').trim(),
-        attitude: (entry.attitude || '').trim(), homework: (entry.homework || '').trim(),
-        createdAt: now + idx, updatedAt: now + idx
+        date: logDate,
+        teacher: logTeacher,
+        classTime: selectedBatchClass,
+        grade: stu.grade || '미지정',
+        studentName: stu.studentName,
+        progress: (entry.progress || '').trim(),
+        attitude: (entry.attitude || '').trim(),
+        homework: normalizeHomeworkMark(entry.homework),
+        createdAt: now + idx,
+        updatedAt: now + idx
       });
     });
     await batch.commit();
@@ -1278,7 +1344,8 @@ export default function App() {
       validItems.forEach(({ stu }) => delete next[stu.key]);
       return next;
     });
-    setCommonProgress(''); setCommonHomework('');
+    setCommonProgress('');
+    setCommonHomework('');
     showToast(`[${selectedBatchClass}] 반 ${validItems.length}명의 수업 일지가 저장되었습니다!`);
   };
 
@@ -1292,13 +1359,23 @@ export default function App() {
   const handleSaveDailyLog = async (e) => {
     e.preventDefault();
     if (!logStudentName.trim()) { alert('학생 이름을 입력해 주세요.'); return; }
-    if (!logProgress.trim() && !logAttitude.trim() && !logHomework.trim()) { alert('내용을 입력해 주세요.'); return; }
+    const normalizedHw = normalizeHomeworkMark(logHomework);
+    if (!logProgress.trim() && !logAttitude.trim() && !normalizedHw) {
+      alert('진도, 태도 또는 숙제 기호(○, △, ✕)를 입력·선택해 주세요.');
+      return;
+    }
     const resolvedGrade = logGrade === '전체' ? '미지정' : logGrade;
     const trimmedClass = logClassTime.trim();
     const payload = {
-      date: logDate, teacher: logTeacher, classTime: trimmedClass, grade: resolvedGrade,
-      studentName: logStudentName.trim(), progress: logProgress.trim(),
-      attitude: logAttitude.trim(), homework: logHomework.trim(), updatedAt: Date.now()
+      date: logDate,
+      teacher: logTeacher,
+      classTime: trimmedClass,
+      grade: resolvedGrade,
+      studentName: logStudentName.trim(),
+      progress: logProgress.trim(),
+      attitude: logAttitude.trim(),
+      homework: normalizedHw,
+      updatedAt: Date.now()
     };
 
     if (editingLogId) {
@@ -1318,15 +1395,24 @@ export default function App() {
       }
       showToast(`${logStudentName.trim()} 학생 일일 일지가 저장되었습니다.`);
     }
-    setLogStudentName(''); setLogProgress(''); setLogAttitude(''); setLogHomework('');
+    setLogStudentName('');
+    setLogProgress('');
+    setLogAttitude('');
+    setLogHomework('');
   };
 
   const handleEditDailyLog = (log) => {
-    setShowLogInputForm(true); setLogEntryMode('single'); setEditingLogId(log.id);
-    setLogDate(log.date || getTodayStr()); setLogTeacher(log.teacher || currentUser);
-    setLogClassTime(log.classTime || ''); setLogGrade(log.grade || '초5');
-    setLogStudentName(log.studentName || ''); setLogProgress(log.progress || '');
-    setLogAttitude(log.attitude || ''); setLogHomework(log.homework || '');
+    setShowLogInputForm(true);
+    setLogEntryMode('single');
+    setEditingLogId(log.id);
+    setLogDate(log.date || getTodayStr());
+    setLogTeacher(log.teacher || currentUser);
+    setLogClassTime(log.classTime || '');
+    setLogGrade(log.grade || '초5');
+    setLogStudentName(log.studentName || '');
+    setLogProgress(log.progress || '');
+    setLogAttitude(log.attitude || '');
+    setLogHomework(normalizeHomeworkMark(log.homework));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1539,12 +1625,51 @@ export default function App() {
 
   const filledBatchStudentCount = useMemo(() => studentsInBatchClass.filter(stu => {
     const entry = batchEntries[stu.key];
-    return entry && ((entry.progress || '').trim() || (entry.attitude || '').trim() || (entry.homework || '').trim());
+    return entry && ((entry.progress || '').trim() || (entry.attitude || '').trim() || normalizeHomeworkMark(entry.homework));
   }).length, [studentsInBatchClass, batchEntries]);
 
   const handleOpenStudentBooksTab = (studentName, grade) => {
     setGradeFilter('전체'); setSearchQuery(''); setActiveTab('students');
     setSelectedStudent({ name: studentName, grade });
+  };
+
+  const renderHomeworkSelector = (selectedMark, onSelectMark, compact = false) => {
+    const normalized = normalizeHomeworkMark(selectedMark);
+    return (
+      <div className={`grid grid-cols-3 gap-1 ${compact ? '' : 'mt-1'}`}>
+        {HOMEWORK_MARKS.map((m) => {
+          const active = normalized === m.symbol;
+          return (
+            <button
+              key={m.symbol}
+              type="button"
+              onClick={() => onSelectMark(active ? '' : m.symbol)}
+              title={`${m.symbol} (${m.label})`}
+              className={`rounded-md border font-black transition-all flex items-center justify-center ${
+                compact ? 'py-1 text-xs' : 'py-2 text-sm'
+              } ${active ? m.activeClass : m.idleClass}`}
+            >
+              {m.symbol}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderHomeworkDisplayBadge = (hwVal) => {
+    const mark = normalizeHomeworkMark(hwVal);
+    if (!mark) return null;
+    const matched = HOMEWORK_MARKS.find((m) => m.symbol === mark);
+    return (
+      <span
+        className={`text-xs font-black px-1.5 py-0.5 rounded border shrink-0 leading-none ${
+          matched ? matched.badgeClass : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+        }`}
+      >
+        {mark}
+      </span>
+    );
   };
 
   if (!currentUser) {
@@ -2409,6 +2534,7 @@ export default function App() {
               <form onSubmit={handleSaveBatchLogs} className="bg-white p-4 sm:p-5 rounded-2xl border border-emerald-200 shadow-2xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-bold text-slate-900 flex items-center gap-2 text-base"><Layers className="w-5 h-5 text-emerald-600" />반별 수업 일지 연속 입력</h2>
+                  <span className="text-xs text-slate-500">숙제: <strong className="text-emerald-700">○</strong> 완성 · <strong className="text-amber-700">△</strong> 마무리 미흡 · <strong className="text-rose-700">✕</strong> 미수행</span>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className="block text-xs font-bold text-slate-600 mb-1">수업 날짜</label><input type="date" value={logDate} onChange={(e) => setLogDate(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white" /></div>
@@ -2451,16 +2577,19 @@ export default function App() {
                   <div className="space-y-3 pt-1">
                     <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                       <div className="text-[11px] font-bold text-slate-600 flex items-center gap-1"><Sparkles className="w-3.5 h-3.5 text-amber-500" />반 공통 내용 한 번에 채우기</div>
-                      <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center">
                         <input type="text" placeholder="공통 진도" value={commonProgress} onChange={(e) => setCommonProgress(e.target.value)} className="sm:col-span-2 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs" />
-                        <input type="text" placeholder="공통 숙제" value={commonHomework} onChange={(e) => setCommonHomework(e.target.value)} className="sm:col-span-2 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs" />
+                        <div className="sm:col-span-2 flex items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-500 shrink-0">숙제:</span>
+                          <div className="flex-1">{renderHomeworkSelector(commonHomework, setCommonHomework, true)}</div>
+                        </div>
                         <button type="button" onClick={handleApplyCommonToBatch} className="px-2.5 py-1.5 bg-slate-700 text-white rounded-lg text-xs font-bold">전체 칸 채우기</button>
                       </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2">
                       {studentsInBatchClass.map((stu, idx) => {
                         const entry = batchEntries[stu.key] || { progress: '', attitude: '', homework: '' };
-                        const hasContent = Boolean((entry.progress || '').trim() || (entry.attitude || '').trim() || (entry.homework || '').trim());
+                        const hasContent = Boolean((entry.progress || '').trim() || (entry.attitude || '').trim() || normalizeHomeworkMark(entry.homework));
                         return (
                           <div key={`batch_row_${stu.key}`} className={`p-2.5 rounded-xl border flex flex-col justify-between gap-1.5 ${hasContent ? 'bg-emerald-50/40 border-emerald-400' : 'bg-white border-slate-200'}`}>
                             <div className="flex items-center justify-between gap-1">
@@ -2473,7 +2602,10 @@ export default function App() {
                             <div className="space-y-1">
                               <input type="text" placeholder="1. 진도 상황" value={entry.progress} onChange={(e) => handleBatchFieldChange(stu.key, 'progress', e.target.value)} className="w-full px-2 py-1 bg-white border border-slate-300 rounded-md text-xs" />
                               <input type="text" placeholder="2. 태도 / 특이사항" value={entry.attitude} onChange={(e) => handleBatchFieldChange(stu.key, 'attitude', e.target.value)} className="w-full px-2 py-1 bg-white border border-slate-300 rounded-md text-xs" />
-                              <input type="text" placeholder="3. 숙제" value={entry.homework} onChange={(e) => handleBatchFieldChange(stu.key, 'homework', e.target.value)} className="w-full px-2 py-1 bg-white border border-slate-300 rounded-md text-xs" />
+                              <div className="pt-0.5">
+                                <div className="text-[10px] font-bold text-slate-500 mb-0.5 px-0.5">3. 숙제 체크</div>
+                                {renderHomeworkSelector(entry.homework, (mark) => handleToggleBatchHomework(stu.key, mark), true)}
+                              </div>
                             </div>
                           </div>
                         );
@@ -2514,7 +2646,10 @@ export default function App() {
                 <div className="space-y-3">
                   <input type="text" placeholder="1. 진도 상황" value={logProgress} onChange={(e) => setLogProgress(e.target.value)} className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm" />
                   <input type="text" placeholder="2. 수업 태도 및 특이사항" value={logAttitude} onChange={(e) => setLogAttitude(e.target.value)} className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm" />
-                  <input type="text" placeholder="3. 숙제" value={logHomework} onChange={(e) => setLogHomework(e.target.value)} className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm" />
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+                    <div className="text-xs font-bold text-slate-700">3. 숙제 체크 (○ 완성 / △ 마무리 미흡 / ✕ 미수행)</div>
+                    {renderHomeworkSelector(logHomework, setLogHomework, false)}
+                  </div>
                 </div>
                 <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm">{editingLogId ? '수정 내용 저장하기' : '수업 일지 저장하기'}</button>
               </form>
@@ -2596,7 +2731,12 @@ export default function App() {
                                           <div className="space-y-1 text-[11px]">
                                             {log.progress && <div className="flex items-start gap-1"><span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1 rounded shrink-0">진도</span><span className="text-slate-800 break-words leading-snug">{log.progress}</span></div>}
                                             {log.attitude && <div className="flex items-start gap-1"><span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-1 rounded shrink-0">태도</span><span className="text-slate-800 break-words leading-snug">{log.attitude}</span></div>}
-                                            {log.homework && <div className="flex items-start gap-1"><span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1 rounded shrink-0">숙제</span><span className="text-slate-700 break-words leading-snug">{log.homework}</span></div>}
+                                            {normalizeHomeworkMark(log.homework) && (
+                                              <div className="flex items-center gap-1">
+                                                <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1 rounded shrink-0">숙제</span>
+                                                {renderHomeworkDisplayBadge(log.homework)}
+                                              </div>
+                                            )}
                                           </div>
                                         </div>
                                       ))}
@@ -2815,81 +2955,4 @@ export default function App() {
               <div className="space-y-3">
                 <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 시간</label><input type="text" placeholder="예: 12/4(금) 5시" value={draft.makeupDateTime} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupDateTime', e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold" /></div>
                 <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 담당 선생님</label><select value={draft.makeupTeacher} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupTeacher', e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold bg-white">{STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
-                <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 내용</label><textarea rows={3} placeholder="보강할 교재, 단원 등" value={draft.makeupContent} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupContent', e.target.value)} className="w-full p-3 border border-slate-300 rounded-lg text-sm" /></div>
-              </div>
-              <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => handleSaveMakeupSchedule(selectedMakeup)} className="py-2.5 px-3 bg-indigo-600 text-white rounded-xl text-xs font-bold">일정 저장하기</button>
-                  <button type="button" onClick={() => handleCompleteMakeup(selectedMakeup)} className="py-2.5 px-3 bg-emerald-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1"><CheckCircle2 className="w-4 h-4" />보강 완료</button>
-                </div>
-                <button type="button" onClick={() => handleDeleteMakeup(selectedMakeup.id)} className="w-full py-2 text-xs font-semibold text-red-500 rounded-lg">기록 영구 삭제</button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {isDirector && showPinModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200"><h3 className="font-bold text-slate-900 flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-indigo-600" />접속 비밀번호 변경</h3><button onClick={() => setShowPinModal(false)} className="text-slate-400"><X className="w-5 h-5" /></button></div>
-            <form onSubmit={handleSavePins} className="space-y-3">
-              <div><label className="block text-xs font-bold text-slate-600 mb-1">원장 비밀번호 (현재: {pins.directorPin})</label><input type="text" placeholder="새 원장 비밀번호" value={newDirectorPin} onChange={(e) => setNewDirectorPin(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
-              <div><label className="block text-xs font-bold text-slate-600 mb-1">선생님 공용 비밀번호 (현재: {pins.teacherPin})</label><input type="text" placeholder="새 선생님 비밀번호" value={newTeacherPin} onChange={(e) => setNewTeacherPin(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
-              <button type="submit" className="w-full bg-indigo-600 text-white font-bold py-2.5 rounded-lg text-sm">비밀번호 저장하기</button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {selectedStudent && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2"><h3 className="text-lg font-bold text-slate-900">{selectedStudent.name}</h3><span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">{selectedStudent.grade}</span></div>
-              <button onClick={() => setSelectedStudent(null)} className="p-1.5 text-slate-400 rounded-lg"><X className="w-5 h-5" /></button>
-            </div>
-            {(() => {
-              const studentBooks = textbookRecords.filter(r => r.studentName === selectedStudent.name && r.grade === selectedStudent.grade);
-              const usingList = studentBooks.filter(r => r.studyStatus === 'using');
-              const doneList = studentBooks.filter(r => r.studyStatus === 'completed');
-              return (
-                <div className="mt-4 space-y-5">
-                  <div>
-                    <h4 className="text-xs font-bold text-indigo-600 mb-2">현재 사용 중인 교재 ({usingList.length}권)</h4>
-                    {usingList.length === 0 ? <p className="text-xs text-slate-400 py-3 bg-slate-50 rounded-lg text-center">현재 사용 중인 교재가 없습니다.</p> : (
-                      <div className="space-y-2">
-                        {usingList.map(book => (
-                          <div key={book.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
-                            <div>
-                              <div className="font-semibold text-sm text-slate-900">{book.bookTitle}</div>
-                              {isDirector && <div className="flex items-center gap-2 mt-1"><button onClick={() => togglePaymentStatus(book)} className={`text-[11px] font-bold px-2 py-0.5 rounded ${book.paymentStatus === 'paid' ? 'bg-amber-300 text-amber-950' : 'bg-orange-500 text-white'}`}>{book.paymentStatus === 'paid' ? '입금완료(노랑)' : '입금대기(주황)'}</button><span className="text-xs text-slate-500">{book.price?.toLocaleString()}원</span></div>}
-                            </div>
-                            <button onClick={() => toggleStudyStatus(book)} className="px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold">사용완료 처리</button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-500 mb-2">사용 완료한 교재 이력 ({doneList.length}권)</h4>
-                    {doneList.length === 0 ? <p className="text-xs text-slate-400 py-3 bg-slate-50 rounded-lg text-center">완료된 교재 이력이 없습니다.</p> : (
-                      <div className="space-y-2">
-                        {doneList.map(book => (
-                          <div key={book.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                            <div><div className="font-medium text-sm text-slate-600 line-through">{book.bookTitle}</div>{isDirector && <span className="text-[11px] text-slate-400">{book.paymentStatus === 'paid' ? '입금완료' : '미입금'}</span>}</div>
-                            <button onClick={() => toggleStudyStatus(book)} className="text-xs text-indigo-600 underline font-medium">다시 사용중으로</button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+                <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 내용</label><textarea rows={3} placeholder="보강할 교재, 단원 등" value={draft.makeupContent} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupContent', e.target.value)} className="w-full p-
