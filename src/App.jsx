@@ -2955,4 +2955,81 @@ export default function App() {
               <div className="space-y-3">
                 <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 시간</label><input type="text" placeholder="예: 12/4(금) 5시" value={draft.makeupDateTime} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupDateTime', e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold" /></div>
                 <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 담당 선생님</label><select value={draft.makeupTeacher} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupTeacher', e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold bg-white">{STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
-                <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 내용</label><textarea rows={3} placeholder="보강할 교재, 단원 등" value={draft.makeupContent} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupContent', e.target.value)} className="w-full p-
+                <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 내용</label><textarea rows={3} placeholder="보강할 교재, 단원 등" value={draft.makeupContent} onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupContent', e.target.value)} className="w-full p-3 border border-slate-300 rounded-lg text-sm" /></div>
+              </div>
+              <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => handleSaveMakeupSchedule(selectedMakeup)} className="py-2.5 px-3 bg-indigo-600 text-white rounded-xl text-xs font-bold">일정 저장하기</button>
+                  <button type="button" onClick={() => handleCompleteMakeup(selectedMakeup)} className="py-2.5 px-3 bg-emerald-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1"><CheckCircle2 className="w-4 h-4" />보강 완료</button>
+                </div>
+                <button type="button" onClick={() => handleDeleteMakeup(selectedMakeup.id)} className="w-full py-2 text-xs font-semibold text-red-500 rounded-lg">기록 영구 삭제</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {isDirector && showPinModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200"><h3 className="font-bold text-slate-900 flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-indigo-600" />접속 비밀번호 변경</h3><button onClick={() => setShowPinModal(false)} className="text-slate-400"><X className="w-5 h-5" /></button></div>
+            <form onSubmit={handleSavePins} className="space-y-3">
+              <div><label className="block text-xs font-bold text-slate-600 mb-1">원장 비밀번호 (현재: {pins.directorPin})</label><input type="text" placeholder="새 원장 비밀번호" value={newDirectorPin} onChange={(e) => setNewDirectorPin(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+              <div><label className="block text-xs font-bold text-slate-600 mb-1">선생님 공용 비밀번호 (현재: {pins.teacherPin})</label><input type="text" placeholder="새 선생님 비밀번호" value={newTeacherPin} onChange={(e) => setNewTeacherPin(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+              <button type="submit" className="w-full bg-indigo-600 text-white font-bold py-2.5 rounded-lg text-sm">비밀번호 저장하기</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {selectedStudent && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2"><h3 className="text-lg font-bold text-slate-900">{selectedStudent.name}</h3><span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">{selectedStudent.grade}</span></div>
+              <button onClick={() => setSelectedStudent(null)} className="p-1.5 text-slate-400 rounded-lg"><X className="w-5 h-5" /></button>
+            </div>
+            {(() => {
+              const studentBooks = textbookRecords.filter(r => r.studentName === selectedStudent.name && r.grade === selectedStudent.grade);
+              const usingList = studentBooks.filter(r => r.studyStatus === 'using');
+              const doneList = studentBooks.filter(r => r.studyStatus === 'completed');
+              return (
+                <div className="mt-4 space-y-5">
+                  <div>
+                    <h4 className="text-xs font-bold text-indigo-600 mb-2">현재 사용 중인 교재 ({usingList.length}권)</h4>
+                    {usingList.length === 0 ? <p className="text-xs text-slate-400 py-3 bg-slate-50 rounded-lg text-center">현재 사용 중인 교재가 없습니다.</p> : (
+                      <div className="space-y-2">
+                        {usingList.map(book => (
+                          <div key={book.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                            <div>
+                              <div className="font-semibold text-sm text-slate-900">{book.bookTitle}</div>
+                              {isDirector && <div className="flex items-center gap-2 mt-1"><button onClick={() => togglePaymentStatus(book)} className={`text-[11px] font-bold px-2 py-0.5 rounded ${book.paymentStatus === 'paid' ? 'bg-amber-300 text-amber-950' : 'bg-orange-500 text-white'}`}>{book.paymentStatus === 'paid' ? '입금완료(노랑)' : '입금대기(주황)'}</button><span className="text-xs text-slate-500">{book.price?.toLocaleString()}원</span></div>}
+                            </div>
+                            <button onClick={() => toggleStudyStatus(book)} className="px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold">사용완료 처리</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-500 mb-2">사용 완료한 교재 이력 ({doneList.length}권)</h4>
+                    {doneList.length === 0 ? <p className="text-xs text-slate-400 py-3 bg-slate-50 rounded-lg text-center">완료된 교재 이력이 없습니다.</p> : (
+                      <div className="space-y-2">
+                        {doneList.map(book => (
+                          <div key={book.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                            <div><div className="font-medium text-sm text-slate-600 line-through">{book.bookTitle}</div>{isDirector && <span className="text-[11px] text-slate-400">{book.paymentStatus === 'paid' ? '입금완료' : '미입금'}</span>}</div>
+                            <button onClick={() => toggleStudyStatus(book)} className="text-xs text-indigo-600 underline font-medium">다시 사용중으로</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
