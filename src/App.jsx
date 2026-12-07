@@ -3536,7 +3536,15 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
                   <UserCheck className="w-4 h-4 text-indigo-600" />
-                  {isDirector ? `담당 선생님 · 반 배정 · 퇴원생 삭제 (${allRosterStudents.length}명)` : `전체 학생 명단 (${allRosterStudents.length}명)`}
+                  <span>
+                    {isDirector ? `담당 선생님 · 반 배정 · 퇴원생 삭제 (전체 ${allRosterStudents.length}명)` : `전체 학생 명단 (전체 ${allRosterStudents.length}명)`}
+                  </span>
+                  {gradeFilter !== '전체' && (
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-slate-900 text-white">
+                      {gradeFilter} 전체 {allRosterStudents.filter(s => s.grade === gradeFilter).length}명
+                      {assignTeacherFilter !== '전체' ? ` · 현재 표시 ${filteredAssignStudents.length}명` : ''}
+                    </span>
+                  )}
                 </h2>
               </div>
 
@@ -3573,18 +3581,23 @@ export default function App() {
                   />
                 </div>
                 <div className="flex items-center gap-1 overflow-x-auto">
-                  {grades.map(g => (
-                    <button
-                      key={`assign_g_${g}`}
-                      type="button"
-                      onClick={() => setGradeFilter(g)}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
-                        gradeFilter === g ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  ))}
+                  {grades.map(g => {
+                    const gradeCount = g === '전체'
+                      ? allRosterStudents.length
+                      : allRosterStudents.filter(s => s.grade === g).length;
+                    return (
+                      <button
+                        key={`assign_g_${g}`}
+                        type="button"
+                        onClick={() => setGradeFilter(g)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
+                          gradeFilter === g ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {g} ({gradeCount})
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
