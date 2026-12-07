@@ -1724,6 +1724,7 @@ export default function App() {
   const filteredNotices = useMemo(() => notices.filter(n => {
     if (noticeFilter === '고정') return n.isPinned;
     if (noticeFilter === '이번주') return n.category === 'weekly';
+    if (noticeFilter === '새친구') return n.category === 'newfriend';
     return true;
   }), [notices, noticeFilter]);
 
@@ -2070,9 +2071,9 @@ export default function App() {
                 <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><Megaphone className="w-4 h-4 text-amber-400" /><span className="font-bold text-sm">원장 공지 · 주간 할 일</span><span className="text-[11px] text-amber-300/90 hidden sm:inline">· 더블클릭 확인</span></div>
                   <div className="flex items-center gap-1">
-                    {['전체', '이번주', '고정'].map(f => (
+                    {['전체', '이번주', '고정', '새친구'].map(f => (
                       <button key={f} type="button" onClick={() => setNoticeFilter(f)} className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${noticeFilter === f ? 'bg-amber-400 text-slate-900' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
-                        {f === '이번주' ? '이번주' : f === '고정' ? '고정' : '전체'}
+                        {f}
                       </button>
                     ))}
                   </div>
@@ -2086,6 +2087,7 @@ export default function App() {
                       const prevItem = idx > 0 ? filteredNotices[idx - 1] : null;
                       const showDateDivider = !prevItem || getDateDayKey(prevItem.createdAt) !== getDateDayKey(item.createdAt);
                       const isWeekly = item.category === 'weekly';
+                      const isNewFriend = item.category === 'newfriend';
                       const isPinned = item.isPinned;
                       const checkedList = Array.isArray(item.checkedBy) ? item.checkedBy : [];
                       const amIChecked = checkedList.includes(currentUser);
@@ -2097,14 +2099,15 @@ export default function App() {
                               <span className="text-xs font-extrabold text-slate-800">{item.author || '원장'}</span>
                               {isPinned && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-slate-900">상시 고정</span>}
                               {isWeekly && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">이번주 할일</span>}
-                              {!isPinned && !isWeekly && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200">공지</span>}
+                              {isNewFriend && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">새친구</span>}
+                              {!isPinned && !isWeekly && !isNewFriend && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200">공지</span>}
                             </div>
                             <div className="flex items-end gap-1.5 max-w-full">
                               <div
                                 onDoubleClick={() => handleToggleNoticeReadCheck(item)}
                                 title="더블클릭하면 🟥 확인 표시가 됩니다"
                                 className={`rounded-2xl rounded-tl-xs px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border select-none cursor-pointer transition-all ${
-                                  isPinned ? 'bg-amber-50 border-amber-300 text-slate-900' : isWeekly ? 'bg-white border-indigo-200 text-slate-900' : 'bg-white border-slate-200 text-slate-800'
+                                  isPinned ? 'bg-amber-50 border-amber-300 text-slate-900' : isNewFriend ? 'bg-emerald-50/70 border-emerald-300 text-slate-900' : isWeekly ? 'bg-white border-indigo-200 text-slate-900' : 'bg-white border-slate-200 text-slate-800'
                                 }`}
                               >
                                 {item.content}
@@ -2143,7 +2146,12 @@ export default function App() {
                 {isDirector ? (
                   <form onSubmit={handleSendNotice} className="p-3 bg-white border-t border-slate-200 space-y-2 mt-auto">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {[{ k: 'weekly', l: '이번주 할일', a: 'bg-indigo-600 text-white border-indigo-600' }, { k: 'pinned', l: '상시 고정', a: 'bg-amber-400 text-slate-900 border-amber-500' }, { k: 'normal', l: '일반 공지', a: 'bg-slate-800 text-white border-slate-800' }].map(b => (
+                      {[
+                        { k: 'weekly', l: '이번주 할일', a: 'bg-indigo-600 text-white border-indigo-600' },
+                        { k: 'pinned', l: '상시 고정', a: 'bg-amber-400 text-slate-900 border-amber-500' },
+                        { k: 'normal', l: '일반 공지', a: 'bg-slate-800 text-white border-slate-800' },
+                        { k: 'newfriend', l: '새친구', a: 'bg-emerald-600 text-white border-emerald-600' }
+                      ].map(b => (
                         <button key={b.k} type="button" onClick={() => setNoticeCategory(b.k)} className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${noticeCategory === b.k ? b.a : 'bg-slate-50 text-slate-600 border-slate-200'}`}>{b.l}</button>
                       ))}
                     </div>
