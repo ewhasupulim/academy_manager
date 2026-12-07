@@ -250,6 +250,46 @@ const parseTimeRangeMinutes = (timeStr) => {
   return { startMin, endMin };
 };
 
+
+const parseMakeupDateInfo = (makeupDateTimeStr, fallbackDateStr) => {
+  if (!makeupDateTimeStr || !String(makeupDateTimeStr).trim()) return null;
+  const raw = String(makeupDateTimeStr).trim();
+  const baseYear = fallbackDateStr && /^\d{4}/.test(fallbackDateStr)
+    ? parseInt(fallbackDateStr.slice(0, 4), 10)
+    : new Date().getFullYear();
+  const baseMonth = fallbackDateStr && /^\d{4}-\d{2}/.test(fallbackDateStr)
+    ? parseInt(fallbackDateStr.slice(5, 7), 10)
+    : (new Date().getMonth() + 1);
+
+  let year = baseYear;
+  let month = null;
+  let day = null;
+  let rest = raw;
+
+  const ymdMatch = raw.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+  const mdMatch = raw.match(/(\d{1,2})\s*[/월.-]\s*(\d{1,2})\s*일?/);
+
+  if (ymdMatch) {
+    year = parseInt(ymdMatch[1], 10);
+    month = parseInt(ymdMatch[2], 10);
+    day = parseInt(ymdMatch[3], 10);
+    rest = raw.slice(ymdMatch.index + ymdMatch[0].length);
+  } else if (mdMatch) {
+    month = parseInt(mdMatch[1], 10);
+    day = parseInt(mdMatch[2], 10);
+    if (baseMonth >= 11 && month <= 2) year = baseYear + 1;
+    else if (baseMonth <= 2 && month >= 11) year = baseYear - 1;
+    rest = raw.slice(mdMatch.index + mdMatch[0].length);
+  } else {
+    return null;
+  }
+
+  if (!month || !day || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const timeText = rest.replace(/^\s*\([일월화수목금토]\)\s*/, '').trim();
+  return { dateKey, timeText };
+};
+
 const normalizeHomeworkMark = (val) => {
   if (!val) return '';
   const trimmed = String(val).trim();
@@ -334,6 +374,8 @@ export default function App() {
   const [makeupTeacherFilter, setMakeupTeacherFilter] = useState('전체');
   const [showCompletedMakeups, setShowCompletedMakeups] = useState(false);
   const [selectedMakeup, setSelectedMakeup] = useState(null);
+  const [makeupCalMonth, setMakeupCalMonth] = useState(getCurrentMonthStr());
+  const [showMakeupCalendar, setShowMakeupCalendar] = useState(true);
 
   const [newStudentName, setNewStudentName] = useState('');
   const [newGrade, setNewGrade] = useState('초5');
@@ -1693,6 +1735,46 @@ export default function App() {
 
   const completedMakeups = useMemo(() => makeups.filter(m => m.status === 'completed').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0)), [makeups]);
 
+  const makeupCalendarData = useMemo(() => {
+    const [yStr, mStr] = (makeupCalMonth || getCurrentMonthStr()).split('-');
+    const year = parseInt(yStr, 10);
+    const month = parseInt(mStr, 10);
+    const firstDayIdx = new Date(year, month - 1, 1).getDay();
+    const daysInMonth = new Date(year, month, 0).getDate();
+
+    const byDate = {};
+    makeups.forEach(item => {
+      if (makeupTeacherFilter !== '전체' && item.makeupTeacher !== makeupTeacherFilter) return;
+      if (searchQuery && !(item.studentName || '').includes(searchQuery)) return;
+      const parsed = parseMakeupDateInfo(item.makeupDateTime, item.absenceDate);
+      if (!parsed) return;
+      if (!byDate[parsed.dateKey]) byDate[parsed.dateKey] = [];
+      byDate[parsed.dateKey].push({ ...item, parsedTimeText: parsed.timeText });
+    });
+
+    Object.values(byDate).forEach(arr => {
+      arr.sort((a, b) => (a.status === 'completed' ? 1 : 0) - (b.status === 'completed' ? 1 : 0) || (a.parsedTimeText || '').localeCompare(b.parsedTimeText || ''));
+    });
+
+    const cells = [];
+    for (let i = 0; i < firstDayIdx; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells.push({ day: d, dateKey, items: byDate[dateKey] || [] });
+    }
+    while (cells.length % 7 !== 0) cells.push(null);
+
+    const todayKey = getTodayStr();
+    const todayItems = byDate[todayKey] || [];
+    return { year, month, cells, todayKey, todayItems };
+  }, [makeupCalMonth, makeups, makeupTeacherFilter, searchQuery]);
+
+  const shiftMakeupCalMonth = (delta) => {
+    const [yStr, mStr] = (makeupCalMonth || getCurrentMonthStr()).split('-');
+    const d = new Date(parseInt(yStr, 10), parseInt(mStr, 10) - 1 + delta, 1);
+    setMakeupCalMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  };
+
   const pendingCount = textbookRecords.filter(r => r.paymentStatus === 'pending').length;
   const paidCount = textbookRecords.filter(r => r.paymentStatus === 'paid').length;
   const grades = ['전체', '초2', '초3', '초4', '초5', '초6', '중1', '중2'];
@@ -2334,6 +2416,137 @@ export default function App() {
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input type="text" placeholder="학생 이름 검색..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs" />
                 </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden">
+                <div className="px-4 py-3 bg-indigo-50/80 border-b border-indigo-200/80 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <CalendarDays className="w-5 h-5 text-indigo-600" />
+                    <span className="font-extrabold text-slate-900 text-sm sm:text-base">
+                      {makeupCalendarData.year}년 {makeupCalendarData.month}월 보강 달력
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => shiftMakeupCalMonth(-1)}
+                        className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700"
+                      >
+                        ◀ 이전달
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMakeupCalMonth(getCurrentMonthStr())}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-bold"
+                      >
+                        오늘
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => shiftMakeupCalMonth(1)}
+                        className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700"
+                      >
+                        다음달 ▶
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-100 border border-amber-300 text-xs font-extrabold text-amber-950">
+                      <span>📌 오늘({makeupCalendarData.todayKey.slice(5).replace('-', '/')}) 보강:</span>
+                      {makeupCalendarData.todayItems.length === 0 ? (
+                        <span className="font-semibold text-amber-800">없음</span>
+                      ) : (
+                        <span>
+                          {makeupCalendarData.todayItems.map(it => `${it.studentName}${it.parsedTimeText ? `(${it.parsedTimeText})` : ''}`).join(', ')}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowMakeupCalendar(!showMakeupCalendar)}
+                      className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-50 flex items-center gap-1"
+                    >
+                      {showMakeupCalendar ? <>달력 접기 <ChevronUp className="w-3.5 h-3.5" /></> : <>달력 열기 <ChevronDown className="w-3.5 h-3.5" /></>}
+                    </button>
+                  </div>
+                </div>
+
+                {showMakeupCalendar && (
+                  <div className="overflow-x-auto">
+                    <div className="min-w-[700px]">
+                      <div className="grid grid-cols-7 bg-slate-100 border-b border-slate-200 text-center text-xs font-extrabold">
+                        {DAY_KO_NAMES.map((dName, idx) => (
+                          <div
+                            key={`cal_h_${dName}`}
+                            className={`py-2 ${idx === 0 ? 'text-rose-600' : idx === 6 ? 'text-indigo-600' : 'text-slate-700'}`}
+                          >
+                            {dName}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-7 divide-x divide-y divide-slate-200 bg-white">
+                        {makeupCalendarData.cells.map((cell, idx) => {
+                          if (!cell) {
+                            return <div key={`cal_empty_${idx}`} className="min-h-[92px] bg-slate-50/60" />;
+                          }
+                          const isToday = cell.dateKey === makeupCalendarData.todayKey;
+                          const dow = idx % 7;
+                          return (
+                            <div
+                              key={cell.dateKey}
+                              className={`min-h-[96px] p-1.5 flex flex-col gap-1 transition-colors ${
+                                isToday ? 'bg-amber-50/90 ring-2 ring-inset ring-amber-400' : 'hover:bg-slate-50/70'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between px-0.5">
+                                <span
+                                  className={`text-xs font-extrabold ${
+                                    isToday
+                                      ? 'px-1.5 py-0.5 rounded-full bg-amber-500 text-white'
+                                      : dow === 0
+                                      ? 'text-rose-600'
+                                      : dow === 6
+                                      ? 'text-indigo-600'
+                                      : 'text-slate-700'
+                                  }`}
+                                >
+                                  {cell.day}
+                                </span>
+                                {isToday && (
+                                  <span className="text-[10px] font-extrabold text-amber-800">TODAY</span>
+                                )}
+                              </div>
+
+                              <div className="space-y-1">
+                                {cell.items.map((mk) => {
+                                  const isDone = mk.status === 'completed';
+                                  const theme = getStaffTheme(mk.makeupTeacher || '원장');
+                                  return (
+                                    <button
+                                      key={`cal_mk_${mk.id}`}
+                                      type="button"
+                                      onClick={() => setSelectedMakeup(mk)}
+                                      title={`${mk.studentName}(${mk.grade}) · ${mk.makeupDateTime} · 담당: ${mk.makeupTeacher || '원장'}`}
+                                      className={`w-full text-left px-1.5 py-1 rounded-md text-[11px] font-bold border leading-tight transition-all truncate ${
+                                        isDone
+                                          ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                                          : `${theme.badge} hover:opacity-85 shadow-2xs`
+                                      }`}
+                                    >
+                                      <span className="font-extrabold">{mk.studentName}</span>
+                                      {mk.parsedTimeText ? ` ${mk.parsedTimeText}` : ''}
+                                      <span className="text-[10px] opacity-80 ml-1">({(mk.makeupTeacher || '원장').replace('T', '')})</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-between px-1">
