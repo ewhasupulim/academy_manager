@@ -290,6 +290,46 @@ const parseMakeupDateInfo = (makeupDateTimeStr, fallbackDateStr) => {
   return { dateKey, timeText };
 };
 
+
+const parseWaitlistScheduleInfo = (item) => {
+  const days = [];
+  const rawDays = Array.isArray(item.expectedDays) ? item.expectedDays : [];
+  if (rawDays.length > 0) {
+    days.push(...rawDays);
+  } else {
+    const src = `${item.expectedTime || ''} ${item.note || ''}`;
+    if (src.includes('월')) days.push('MON');
+    if (src.includes('화')) days.push('TUE');
+    if (src.includes('수')) days.push('WED');
+    if (src.includes('목')) days.push('THU');
+    if (src.includes('금')) days.push('FRI');
+    if (src.includes('토')) days.push('SAT');
+  }
+
+  let timeStr = (item.expectedTime || '').trim();
+  if (!timeStr && item.note) {
+    const m = item.note.match(/(?:월|화|수|목|금|토){1,3}\s*(\d{1,2}(?::\d{2})?(?:\s*[-~]\s*\d{1,2}(?::\d{2})?)?)/);
+    if (m) {
+      timeStr = m[1].includes(':') || m[1].includes('-') || m[1].includes('~') ? m[1] : `${m[1]}시`;
+    }
+  }
+
+  let teacher = (item.expectedTeacher || '').trim();
+  if (!teacher && item.note) {
+    const tm = item.note.match(/\((원장|박수민T?|최유민T?|임옥선T?|문세영T?|박T|최T|임T|문T)\)/);
+    if (tm) {
+      const rawT = tm[1];
+      if (rawT === '원장') teacher = '원장';
+      else if (rawT.startsWith('박')) teacher = '박수민T';
+      else if (rawT.startsWith('최')) teacher = '최유민T';
+      else if (rawT.startsWith('임')) teacher = '임옥선T';
+      else if (rawT.startsWith('문')) teacher = '문세영T';
+    }
+  }
+
+  return { days, timeStr, teacher };
+};
+
 const normalizeHomeworkMark = (val) => {
   if (!val) return '';
   const trimmed = String(val).trim();
@@ -357,8 +397,12 @@ export default function App() {
   const [waitSchool, setWaitSchool] = useState('');
   const [waitGrade, setWaitGrade] = useState('초5');
   const [waitPhone, setWaitPhone] = useState('');
+  const [waitExpectedDays, setWaitExpectedDays] = useState([]);
+  const [waitExpectedTime, setWaitExpectedTime] = useState('');
+  const [waitExpectedTeacher, setWaitExpectedTeacher] = useState('');
   const [waitNote, setWaitNote] = useState('');
   const [editingWaitId, setEditingWaitId] = useState(null);
+  const [showWaitlistTimetable, setShowWaitlistTimetable] = useState(true);
   const [enrollingWaitItem, setEnrollingWaitItem] = useState(null);
   const [enrollTeacher, setEnrollTeacher] = useState('');
   const [enrollClass, setEnrollClass] = useState('');
@@ -623,6 +667,9 @@ export default function App() {
       school: waitSchool.trim(),
       grade: waitGrade,
       parentPhone: waitPhone.trim(),
+      expectedDays: waitExpectedDays,
+      expectedTime: waitExpectedTime.trim(),
+      expectedTeacher: waitExpectedTeacher,
       note: waitNote.trim(),
       updatedAt: Date.now()
     };
@@ -642,16 +689,23 @@ export default function App() {
     setWaitName('');
     setWaitSchool('');
     setWaitPhone('');
+    setWaitExpectedDays([]);
+    setWaitExpectedTime('');
+    setWaitExpectedTeacher('');
     setWaitNote('');
   };
 
   const handleEditWaitlistStudent = (item) => {
     if (!isDirector) return;
+    const parsed = parseWaitlistScheduleInfo(item);
     setEditingWaitId(item.id);
     setWaitName(item.studentName || '');
     setWaitSchool(item.school || '');
     setWaitGrade(item.grade || '초5');
     setWaitPhone(item.parentPhone || '');
+    setWaitExpectedDays(Array.isArray(item.expectedDays) && item.expectedDays.length > 0 ? item.expectedDays : parsed.days);
+    setWaitExpectedTime(item.expectedTime || parsed.timeStr || '');
+    setWaitExpectedTeacher(item.expectedTeacher || parsed.teacher || '');
     setWaitNote(item.note || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -666,9 +720,16 @@ export default function App() {
 
   const openEnrollModal = (item) => {
     if (!isDirector) return;
+    const parsed = parseWaitlistScheduleInfo(item);
+    const dayKoMap = { MON: '월', TUE: '화', WED: '수', THU: '목', FRI: '금', SAT: '토' };
+    const daysKoStr = parsed.days.map(d => dayKoMap[d] || '').join('');
+    const tShort = parsed.teacher ? parsed.teacher.replace('수민T', 'T').replace('유민T', 'T').replace('옥선T', 'T').replace('세영T', 'T') : '';
+    const autoClass = daysKoStr && parsed.timeStr
+      ? `${tShort ? `${tShort}_` : ''}${daysKoStr}${parsed.timeStr.replace(/시$/, '')}`
+      : '';
     setEnrollingWaitItem(item);
-    setEnrollTeacher('');
-    setEnrollClass('');
+    setEnrollTeacher(parsed.teacher || '');
+    setEnrollClass(autoClass);
   };
 
   const handleConfirmEnrollStudent = async (e) => {
@@ -2629,9 +2690,9 @@ export default function App() {
                   {editingWaitId ? '대기학생 정보 수정' : '신규 대기학생 등록 (원장 전용)'}
                 </h2>
                 {editingWaitId ? (
-                  <button type="button" onClick={() => { setEditingWaitId(null); setWaitName(''); setWaitSchool(''); setWaitPhone(''); setWaitNote(''); }} className="text-xs text-slate-500 underline">수정 취소</button>
+                  <button type="button" onClick={() => { setEditingWaitId(null); setWaitName(''); setWaitSchool(''); setWaitPhone(''); setWaitExpectedDays([]); setWaitExpectedTime(''); setWaitExpectedTeacher(''); setWaitNote(''); }} className="text-xs text-slate-500 underline">수정 취소</button>
                 ) : (
-                  <span className="text-xs text-slate-500">등록 확정 시 카드의 [정식 등록] 버튼을 누르면 대기 목록에서 사라지고 학생 명단으로 바로 이동합니다</span>
+                  <span className="text-xs text-slate-500">예상 요일·시간을 입력하면 아래 [대기학생 예상 시간표]에 이름이 자동으로 표시됩니다</span>
                 )}
               </div>
 
@@ -2647,6 +2708,50 @@ export default function App() {
                 <div><label className="block text-xs font-bold text-slate-600 mb-1">학부모 전화번호</label><input type="tel" placeholder="예: 010-1234-5678" value={waitPhone} onChange={(e) => setWaitPhone(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
               </div>
 
+              <div className="p-3.5 bg-purple-50/60 rounded-xl border border-purple-200/80 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div className="sm:col-span-5">
+                  <label className="block text-xs font-bold text-purple-900 mb-1">예상 수업 요일 (복수 선택)</label>
+                  <div className="grid grid-cols-6 gap-1">
+                    {WEEKDAYS.map(d => {
+                      const active = waitExpectedDays.includes(d.key);
+                      return (
+                        <button
+                          key={`wait_d_${d.key}`}
+                          type="button"
+                          onClick={() => setWaitExpectedDays(active ? waitExpectedDays.filter(k => k !== d.key) : [...waitExpectedDays, d.key])}
+                          className={`py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                            active ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-slate-700 border-slate-200 hover:border-purple-400'
+                          }`}
+                        >
+                          {d.ko}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block text-xs font-bold text-purple-900 mb-1">예상 시간 (예: 3:00, 4:30, 3:00-4:20)</label>
+                  <input
+                    type="text"
+                    placeholder="예: 3:00 또는 4:30"
+                    value={waitExpectedTime}
+                    onChange={(e) => setWaitExpectedTime(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-white border border-purple-200 rounded-lg text-sm font-semibold"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-bold text-purple-900 mb-1">예상 담당 선생님</label>
+                  <select
+                    value={waitExpectedTeacher}
+                    onChange={(e) => setWaitExpectedTeacher(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-white border border-purple-200 rounded-lg text-sm font-semibold"
+                  >
+                    <option value="">미정</option>
+                    {STAFF_LIST.map(t => <option key={`wait_t_${t}`} value={t}>{t}</option>)}
+                  </select>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">내용 (상담 내역 · 희망 요일/시간 · 학습 수준 등)</label>
                 <textarea rows={2} placeholder="예: 월수금 3시 타임 대기 희망 / 현재 연산 위주 학습 중" value={waitNote} onChange={(e) => setWaitNote(e.target.value)} className="w-full p-2.5 border border-slate-300 rounded-lg text-sm" />
@@ -2656,6 +2761,138 @@ export default function App() {
                 {editingWaitId ? '수정 내용 저장하기' : '대기학생 목록에 추가하기'}
               </button>
             </form>
+
+            {(() => {
+              const parsedWaitItems = filteredWaitlist.map(w => ({ ...w, sched: parseWaitlistScheduleInfo(w) }));
+              const scheduledItems = parsedWaitItems.filter(w => w.sched.days.length > 0);
+              const unscheduledItems = parsedWaitItems.filter(w => w.sched.days.length === 0);
+
+              const timeSlotSet = new Set();
+              scheduledItems.forEach(w => {
+                timeSlotSet.add(w.sched.timeStr || '시간 미정');
+              });
+              const sortedTimeSlots = Array.from(timeSlotSet).sort((a, b) => {
+                if (a === '시간 미정') return 1;
+                if (b === '시간 미정') return -1;
+                const getMin = (s) => {
+                  const m = s.match(/(\d{1,2})(?::(\d{2}))?/);
+                  if (!m) return 9999;
+                  let h = parseInt(m[1], 10);
+                  const mm = parseInt(m[2] || '0', 10);
+                  if (h >= 1 && h <= 8) h += 12;
+                  return h * 60 + mm;
+                };
+                return getMin(a) - getMin(b) || a.localeCompare(b);
+              });
+
+              const hasSatWait = scheduledItems.some(w => w.sched.days.includes('SAT'));
+              const waitDaysCols = hasSatWait ? WEEKDAYS : WEEKDAYS.slice(0, 5);
+
+              return (
+                <div className="bg-white rounded-2xl border-2 border-purple-700 shadow-2xs overflow-hidden">
+                  <div className="px-4 py-3 bg-purple-700 text-white flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <CalendarDays className="w-5 h-5 text-purple-200" />
+                      <span className="font-extrabold text-sm sm:text-base">대기학생 예상 시간표 (한눈에 보기)</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-purple-900/70 text-purple-100 font-bold">
+                        배정예정 {scheduledItems.length}명 · 미정 {unscheduledItems.length}명
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowWaitlistTimetable(!showWaitlistTimetable)}
+                      className="px-2.5 py-1 bg-white/15 hover:bg-white/25 text-white rounded-lg text-xs font-bold flex items-center gap-1"
+                    >
+                      {showWaitlistTimetable ? <>시간표 접기 <ChevronUp className="w-3.5 h-3.5" /></> : <>시간표 열기 <ChevronDown className="w-3.5 h-3.5" /></>}
+                    </button>
+                  </div>
+
+                  {showWaitlistTimetable && (
+                    <div className="p-3.5 space-y-3 bg-purple-50/30">
+                      <div className="overflow-x-auto rounded-xl border border-slate-300 bg-white">
+                        <table className="w-full min-w-[720px] border-collapse text-center">
+                          <thead>
+                            <tr className="bg-slate-100 border-b-2 border-slate-300 text-xs font-black text-slate-800">
+                              <th className="py-2.5 px-3 border-r border-slate-300 w-28">예상 시간</th>
+                              {waitDaysCols.map(d => (
+                                <th key={`wt_th_${d.key}`} className="py-2.5 px-2 border-r last:border-r-0 border-slate-300">
+                                  {d.label} ({d.ko})
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {sortedTimeSlots.length === 0 ? (
+                              <tr>
+                                <td colSpan={waitDaysCols.length + 1} className="py-8 text-xs text-slate-400">
+                                  예상 요일·시간이 입력된 대기학생이 없습니다. 학생 카드를 수정하거나 등록할 때 예상 요일과 시간을 입력해 주세요.
+                                </td>
+                              </tr>
+                            ) : (
+                              sortedTimeSlots.map(slot => (
+                                <tr key={`wt_row_${slot}`} className="align-top">
+                                  <td className="py-3 px-2.5 border-r border-slate-300 bg-purple-50/60 font-extrabold text-xs text-purple-950 whitespace-nowrap">
+                                    {slot}
+                                  </td>
+                                  {waitDaysCols.map(d => {
+                                    const cellStudents = scheduledItems.filter(
+                                      w => (w.sched.timeStr || '시간 미정') === slot && w.sched.days.includes(d.key)
+                                    );
+                                    return (
+                                      <td key={`wt_cell_${slot}_${d.key}`} className="p-2 border-r last:border-r-0 border-slate-200 min-h-[64px]">
+                                        <div className="flex flex-col gap-1.5">
+                                          {cellStudents.map(stu => {
+                                            const tTheme = stu.sched.teacher ? getStaffTheme(stu.sched.teacher) : null;
+                                            return (
+                                              <div
+                                                key={`wt_chip_${stu.id}_${d.key}`}
+                                                onClick={() => handleEditWaitlistStudent(stu)}
+                                                title="클릭하면 예상 요일·시간·담당을 수정할 수 있습니다"
+                                                className={`px-2 py-1.5 rounded-lg border text-left cursor-pointer transition-all hover:shadow-xs ${
+                                                  tTheme ? tTheme.badge : 'bg-purple-50 text-purple-950 border-purple-200'
+                                                }`}
+                                              >
+                                                <div className="flex items-center justify-between gap-1">
+                                                  <span className="font-extrabold text-xs truncate">{stu.studentName}</span>
+                                                  <span className="text-[10px] font-bold opacity-80 shrink-0">{stu.grade}</span>
+                                                </div>
+                                                <div className="text-[10px] opacity-85 truncate mt-0.5">
+                                                  {[stu.school, stu.sched.teacher ? stu.sched.teacher.replace('T', 'T') : ''].filter(Boolean).join(' · ') || '담당 미정'}
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      </td>
+                                    );
+                                  })}
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {unscheduledItems.length > 0 && (
+                        <div className="p-3 bg-white rounded-xl border border-amber-200 flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-extrabold text-amber-900">요일·시간 미정 대기학생 ({unscheduledItems.length}명):</span>
+                          {unscheduledItems.map(stu => (
+                            <button
+                              key={`wt_unsched_${stu.id}`}
+                              type="button"
+                              onClick={() => handleEditWaitlistStudent(stu)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold"
+                            >
+                              {stu.studentName} ({stu.grade}) · 클릭하여 시간 지정
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-2">
               <div className="relative flex-1">
@@ -2671,36 +2908,58 @@ export default function App() {
               <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">현재 등록된 대기학생이 없습니다.</div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {filteredWaitlist.map((item) => (
-                  <div key={item.id} className="bg-white p-4 rounded-2xl border border-purple-200/90 shadow-2xs flex flex-col justify-between gap-3 hover:border-purple-400 transition-all">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                          <span className="font-extrabold text-base text-slate-900 truncate">{item.studentName}</span>
-                          <span className="text-xs font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800">{item.grade}</span>
-                          {item.school && <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 flex items-center gap-1"><School className="w-3 h-3 text-slate-500" />{item.school}</span>}
+                {filteredWaitlist.map((item) => {
+                  const sched = parseWaitlistScheduleInfo(item);
+                  const dayKoMap = { MON: '월', TUE: '화', WED: '수', THU: '목', FRI: '금', SAT: '토' };
+                  const schedLabel = [
+                    sched.days.map(d => dayKoMap[d] || '').join(''),
+                    sched.timeStr
+                  ].filter(Boolean).join(' ');
+                  return (
+                    <div key={item.id} className="bg-white p-4 rounded-2xl border border-purple-200/90 shadow-2xs flex flex-col justify-between gap-3 hover:border-purple-400 transition-all">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                            <span className="font-extrabold text-base text-slate-900 truncate">{item.studentName}</span>
+                            <span className="text-xs font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800">{item.grade}</span>
+                            {item.school && <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 flex items-center gap-1"><School className="w-3 h-3 text-slate-500" />{item.school}</span>}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button type="button" onClick={() => handleEditWaitlistStudent(item)} className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg" title="수정"><Edit3 className="w-4 h-4" /></button>
+                            <button type="button" onClick={() => handleDeleteWaitlistStudent(item)} className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg" title="삭제"><Trash2 className="w-4 h-4" /></button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button type="button" onClick={() => handleEditWaitlistStudent(item)} className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg" title="수정"><Edit3 className="w-4 h-4" /></button>
-                          <button type="button" onClick={() => handleDeleteWaitlistStudent(item)} className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg" title="삭제"><Trash2 className="w-4 h-4" /></button>
-                        </div>
+                        {(schedLabel || sched.teacher) && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {schedLabel && (
+                              <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-md bg-purple-600 text-white">
+                                예상: {schedLabel}
+                              </span>
+                            )}
+                            {sched.teacher && (
+                              <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                담당: {sched.teacher}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {item.parentPhone && (
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                            <Phone className="w-3.5 h-3.5 text-purple-600 shrink-0" /><span>{item.parentPhone}</span>
+                            <button type="button" onClick={() => { navigator.clipboard.writeText(item.parentPhone); showToast('전화번호가 복사되었습니다.'); }} className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 underline ml-1">복사</button>
+                          </div>
+                        )}
+                        <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/70 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed min-h-[54px]">{item.note || '기록된 상담 내용이 없습니다.'}</div>
                       </div>
-                      {item.parentPhone && (
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                          <Phone className="w-3.5 h-3.5 text-purple-600 shrink-0" /><span>{item.parentPhone}</span>
-                          <button type="button" onClick={() => { navigator.clipboard.writeText(item.parentPhone); showToast('전화번호가 복사되었습니다.'); }} className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 underline ml-1">복사</button>
-                        </div>
-                      )}
-                      <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/70 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed min-h-[54px]">{item.note || '기록된 상담 내용이 없습니다.'}</div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-slate-400">접수: {formatNoticeTime(item.createdAt)}</span>
+                        <button type="button" onClick={() => openEnrollModal(item)} className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-2xs">
+                          <ArrowRightCircle className="w-4 h-4" />정식 등록 (명단 이동)
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <span className="text-[11px] text-slate-400">접수: {formatNoticeTime(item.createdAt)}</span>
-                      <button type="button" onClick={() => openEnrollModal(item)} className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-2xs">
-                        <ArrowRightCircle className="w-4 h-4" />정식 등록 (명단 이동)
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -3497,12 +3756,12 @@ export default function App() {
                                           <div className="space-y-1.5">
                                             <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-slate-100">
                                               <div className="flex items-center gap-1.5 min-w-0">
-                                                <span className="font-extrabold text-sm text-slate-900 truncate">{log.studentName}</span>
+                                                <span className="font-extrabold text-sm text-slate-900 shrink-0">{log.studentName}</span>
                                                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{log.grade}</span>
                                                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 shrink-0">{log.teacher}</span>
                                               </div>
                                               <div className="flex items-center gap-1 shrink-0">
-                                                {renderHomeworkDisplayBadge(log.homework)}
+                                                {['○', '△', '✕'].includes(normalizeHomeworkMark(log.homework)) && renderHomeworkDisplayBadge(log.homework)}
                                                 <button type="button" onClick={() => handleEditDailyLog(log)} className="p-1 text-slate-400 hover:text-indigo-600" title="수정">
                                                   <Edit3 className="w-3.5 h-3.5" />
                                                 </button>
@@ -3516,9 +3775,10 @@ export default function App() {
                                                 <span className="font-bold text-indigo-700 mr-1">[진도]</span>{log.progress}
                                               </div>
                                             )}
-                                            {log.homeworkNote && (
+                                            {(log.homeworkNote || (log.homework && !['○', '△', '✕'].includes(normalizeHomeworkMark(log.homework)))) && (
                                               <div className="text-xs text-slate-800">
-                                                <span className="font-bold text-emerald-700 mr-1">[숙제]</span>{log.homeworkNote}
+                                                <span className="font-bold text-emerald-700 mr-1">[숙제]</span>
+                                                {[log.homeworkNote, !['○', '△', '✕'].includes(normalizeHomeworkMark(log.homework)) ? log.homework : ''].filter(Boolean).join(' · ')}
                                               </div>
                                             )}
                                             {log.attitude && (
