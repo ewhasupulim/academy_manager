@@ -1752,7 +1752,31 @@ export default function App() {
         const savedDraft = monthlyDrafts[draftId];
         const progressLines = stuLogs.filter(l => l.progress).map(l => `• ${l.date.slice(5).replace('-', '/')}: ${l.progress}`).join('\n');
         const attitudeLines = stuLogs.filter(l => l.attitude).map(l => `• ${l.date.slice(5).replace('-', '/')}: ${l.attitude}`).join('\n');
-        const autoMessage = `[이화수풀림수학학원 ${monthNum}월 학습 안내]\n안녕하세요, ${stu.studentName} 학생 학부모님. ${monthNum}월 한 달간 학습 현황을 안내해 드립니다.\n\n■ 사용 교재\n• 진행 중: ${usingBooks.length > 0 ? usingBooks.join(', ') : '교재 확인 중'}\n${completedBooks.length > 0 ? `• 학습 완료: ${completedBooks.join(', ')}\n` : ''}\n■ ${monthNum}월 수업 진도\n${progressLines || '• 수업 진도 기록을 입력해 주세요.'}\n\n■ 수업 태도 및 특이사항\n${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}\n\n궁금하신 점은 언제든 편하게 연락 주세요. 감사합니다.`;
+
+        const hwMarksInMonth = stuLogs
+          .map(l => ({ mark: normalizeHomeworkMark(l.homework), shortDate: (l.date || '').slice(5).replace('-', '/') }))
+          .filter(x => ['○', '△', '✕'].includes(x.mark));
+
+        const doneCount = hwMarksInMonth.filter(x => x.mark === '○').length;
+        const partialItems = hwMarksInMonth.filter(x => x.mark === '△');
+        const missingItems = hwMarksInMonth.filter(x => x.mark === '✕');
+
+        let homeworkSummaryLine = '• 숙제 완성도: 해당 월 숙제 체크 기록이 없습니다.';
+        if (hwMarksInMonth.length > 0) {
+          const parts = [];
+          if (doneCount > 0) parts.push(`완료 ${doneCount}회`);
+          if (partialItems.length > 0) {
+            const datesStr = partialItems.map(x => x.shortDate).filter(Boolean).join(', ');
+            parts.push(`일부 미완료 ${partialItems.length}회${datesStr ? `(${datesStr})` : ''}`);
+          }
+          if (missingItems.length > 0) {
+            const datesStr = missingItems.map(x => x.shortDate).filter(Boolean).join(', ');
+            parts.push(`미제출 ${missingItems.length}회${datesStr ? `(${datesStr})` : ''}`);
+          }
+          homeworkSummaryLine = `• 숙제 완성도: ${parts.join(' / ')}`;
+        }
+
+        const autoMessage = `[이화수풀림수학학원 ${monthNum}월 학습 안내]\n안녕하세요, ${stu.studentName} 학생 학부모님. ${monthNum}월 한 달간 학습 현황을 안내해 드립니다.\n\n■ 사용 교재\n• 진행 중: ${usingBooks.length > 0 ? usingBooks.join(', ') : '교재 확인 중'}\n${completedBooks.length > 0 ? `• 학습 완료: ${completedBooks.join(', ')}\n` : ''}\n■ ${monthNum}월 수업 진도\n${progressLines || '• 수업 진도 기록을 입력해 주세요.'}\n\n■ 숙제 완성도 및 수업 태도\n${homeworkSummaryLine}\n${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}\n\n궁금하신 점은 언제든 편하게 연락 주세요. 감사합니다.`;
         return {
           ...stu, draftId, logs: stuLogs, usingBooks, completedBooks,
           defaultMessage: savedDraft?.message || autoMessage,
