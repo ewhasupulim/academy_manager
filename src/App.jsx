@@ -404,6 +404,8 @@ export default function App() {
 
   const [chatTag, setChatTag] = useState('전달');
   const [chatText, setChatText] = useState('');
+  const [chatRecipient, setChatRecipient] = useState('전체');
+  const [chatVisibilityFilter, setChatVisibilityFilter] = useState('전체');
   const [openReplyId, setOpenReplyId] = useState(null);
   const [replyInputs, setReplyInputs] = useState({});
   const noticeContainerRef = useRef(null);
@@ -462,6 +464,9 @@ export default function App() {
 
   const [logEntryMode, setLogEntryMode] = useState('batch');
   const [showLogInputForm, setShowLogInputForm] = useState(true);
+  const [logViewMode, setLogViewMode] = useState('student');
+  const [expandedLogTeachers, setExpandedLogTeachers] = useState({});
+  const [selectedLogStudent, setSelectedLogStudent] = useState(null);
   const [collapsedLogClasses, setCollapsedLogClasses] = useState({});
   const [collapsedLogDates, setCollapsedLogDates] = useState({});
   const [logDate, setLogDate] = useState(getTodayStr());
@@ -527,11 +532,14 @@ export default function App() {
         setMakeupTeacherFilter('전체');
         setShowAllStudentsInLog(false);
       } else {
-        setFilterLogTeacher(currentUser);
+        setFilterLogTeacher('전체');
         setReportTeacherFilter(currentUser);
         setMakeupTeacherFilter('전체');
         setShowAllStudentsInLog(false);
       }
+      setExpandedLogTeachers({ [currentUser]: true });
+      setChatRecipient('전체');
+      setChatVisibilityFilter('전체');
     }
   }, [currentUser]);
 
@@ -636,7 +644,7 @@ export default function App() {
         clearTimeout(timerId);
       };
     }
-  }, [notices, staffChats, noticeFilter, activeTab, currentUser, loading]);
+  }, [notices, staffChats, noticeFilter, chatVisibilityFilter, activeTab, currentUser, loading]);
 
   const defaultTimetableTitle = useMemo(() => {
     const yy = String(new Date().getFullYear()).slice(2);
@@ -979,10 +987,18 @@ export default function App() {
   const handleSendStaffChat = async (e) => {
     e.preventDefault();
     if (!chatText.trim()) return;
+    const resolvedRecipient = chatRecipient === '전체'
+      ? ''
+      : isDirector
+        ? (chatRecipient !== '원장' ? chatRecipient : '')
+        : '원장';
+
     await setDoc(doc(db, STAFF_CHAT_COLLECTION, `chat_${Date.now()}`), {
       tag: chatTag,
       content: chatText.trim(),
       author: currentUser,
+      recipient: resolvedRecipient,
+      isPrivate: Boolean(resolvedRecipient),
       checkedBy: [],
       replies: [],
       createdAt: Date.now()
@@ -1666,13 +1682,125 @@ export default function App() {
 
   const myAssignedCount = useMemo(() => allRosterStudents.filter(s => s.assignedTeacher === logTeacher).length, [allRosterStudents, logTeacher]);
 
+  const getLogGroupTeacher = (log) => {
+    const cleanName = (log.studentName || '').trim();
+    const hasSpecificGrade = Boolean(log.grade && log.grade !== '미지정');
+    if (hasSpecificGrade) {
+      const exactRoster = allRosterStudents.find(s => s.studentName === cleanName && s.grade === log.grade);
+      if (exactRoster?.assignedTeacher) return exactRoster.assignedTeacher;
+    }
+    const fallbackRoster = allRosterStudents.find(s => s.studentName === cleanName && s.assignedTeacher);
+    return fallbackRoster?.assignedTeacher || log.teacher || '미지정';
+  };
+
   const filteredDailyLogs = useMemo(() => dailyLogs.filter(l => {
     if (filterLogDate && l.date !== filterLogDate) return false;
-    if (filterLogTeacher !== '전체' && l.teacher !== filterLogTeacher) return false;
+    if (filterLogTeacher !== '전체') {
+      const groupTeacher = getLogGroupTeacher(l);
+      if (groupTeacher !== filterLogTeacher && l.teacher !== filterLogTeacher) return false;
+    }
     if (gradeFilter !== '전체' && l.grade !== gradeFilter) return false;
     if (searchQuery && !(l.studentName || '').includes(searchQuery) && !(l.progress || '').includes(searchQuery) && !(l.homeworkNote || '').includes(searchQuery)) return false;
     return true;
-  }), [dailyLogs, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
+  }), [dailyLogs, allRosterStudents, filterLogDate, filterLogTeacher, gradeFilter, searchQuery]);
+
+  const groupedDailyLogsByTeacher = useMemo(() => {
+    const teacherMap = new Map();
+
+    filteredDailyLogs.forEach(log => {
+      const teacherName = getLogGroupTeacher(log);
+      const studentName = (log.studentName || '').trim() || '이름 미지정';
+      const grade = (log.grade || '').trim() || '미지정';
+      const stuKey = `${studentName}_${grade}`;
+
+      if (!teacherMap.has(teacherName)) teacherMap.set(teacherName, new Map());
+      const stuMap = teacherMap.get(teacherName);
+
+      if (!stuMap.has(stuKey)) {
+        const matchedRoster = allRosterStudents.find(s => s.studentName === studentName && s.grade === grade);
+        stuMap.set(stuKey, {
+          key: stuKey,
+          studentName,
+          grade,
+          teacher: teacherName,
+          className: (matchedRoster?.classTime || log.classTime || '').trim() || '반 미지정',
+          logs: []
+        });
+      }
+      const entry = stuMap.get(stuKey);
+      entry.logs.push(log);
+      if (entry.className === '반 미지정' && (log.classTime || '').trim()) {
+        entry.className = log.classTime.trim();
+      }
+    });
+
+    const baseOrder = currentUser && MAKEUP_TEACHER_ORDER.includes(currentUser)
+      ? [currentUser, ...MAKEUP_TEACHER_ORDER.filter(t => t !== currentUser)]
+      : [...MAKEUP_TEACHER_ORDER];
+
+    const extraTeachers = Array.from(teacherMap.keys()).filter(t => !baseOrder.includes(t));
+    const orderedTeachers = filterLogTeacher !== '전체'
+      ? [filterLogTeacher]
+      : [...baseOrder, ...extraTeachers];
+
+    return orderedTeachers.map(teacher => {
+      const stuMap = teacherMap.get(teacher) || new Map();
+      const students = Array.from(stuMap.values()).map(stu => {
+        const sortedLogs = [...stu.logs].sort((a, b) => {
+          const dateCmp = (b.date || '').localeCompare(a.date || '');
+          if (dateCmp !== 0) return dateCmp;
+          return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+        });
+        return {
+          ...stu,
+          logs: sortedLogs,
+          latestLog: sortedLogs[0] || null
+        };
+      });
+
+      const classGroupMap = new Map();
+      students.forEach(stu => {
+        const cls = stu.className || '반 미지정';
+        if (!classGroupMap.has(cls)) classGroupMap.set(cls, []);
+        classGroupMap.get(cls).push(stu);
+      });
+
+      const classGroups = Array.from(classGroupMap.entries())
+        .map(([className, list]) => ({
+          className,
+          students: [...list].sort((a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName))
+        }))
+        .sort((a, b) => {
+          if (a.className === '반 미지정') return 1;
+          if (b.className === '반 미지정') return -1;
+          return a.className.localeCompare(b.className);
+        });
+
+      const totalLogs = students.reduce((acc, s) => acc + s.logs.length, 0);
+      return {
+        teacher,
+        classGroups,
+        studentCount: students.length,
+        totalLogs
+      };
+    }).filter(section => filterLogTeacher !== '전체' || MAKEUP_TEACHER_ORDER.includes(section.teacher) || section.totalLogs > 0);
+  }, [filteredDailyLogs, allRosterStudents, currentUser, filterLogTeacher]);
+
+  const toggleExpandLogTeacher = (teacherName) => {
+    setExpandedLogTeachers(prev => ({ ...prev, [teacherName]: !prev[teacherName] }));
+  };
+
+  const handleSetAllLogTeachersExpanded = (mode) => {
+    if (mode === 'none') {
+      setExpandedLogTeachers({});
+    } else if (mode === 'mine') {
+      setExpandedLogTeachers(currentUser ? { [currentUser]: true } : {});
+    } else {
+      const next = {};
+      groupedDailyLogsByTeacher.forEach(g => { next[g.teacher] = true; });
+      setExpandedLogTeachers(next);
+    }
+  };
 
   const groupedDailyLogsByClass = useMemo(() => {
     const classMap = new Map();
@@ -1839,6 +1967,25 @@ export default function App() {
     if (noticeFilter === '새친구') return n.category === 'newfriend';
     return true;
   }), [notices, noticeFilter]);
+
+  const visibleStaffChats = useMemo(() => staffChats.filter(msg => {
+    const recipient = (msg.recipient || '').trim();
+    if (!recipient || recipient === '전체') return true;
+    if (!currentUser) return false;
+    return msg.author === currentUser || recipient === currentUser;
+  }), [staffChats, currentUser]);
+
+  const privateStaffChatCount = useMemo(
+    () => visibleStaffChats.filter(msg => Boolean((msg.recipient || '').trim() && msg.recipient !== '전체')).length,
+    [visibleStaffChats]
+  );
+
+  const displayedStaffChats = useMemo(() => {
+    if (chatVisibilityFilter === '비밀') {
+      return visibleStaffChats.filter(msg => Boolean((msg.recipient || '').trim() && msg.recipient !== '전체'));
+    }
+    return visibleStaffChats;
+  }, [visibleStaffChats, chatVisibilityFilter]);
 
   const getMakeupHomeroomTeacher = (item) => {
     const cleanName = (item.studentName || '').trim();
@@ -2221,7 +2368,7 @@ export default function App() {
 
         <div className="max-w-7xl mx-auto px-4 flex border-t border-slate-100 overflow-x-auto">
           <button onClick={() => setActiveTab('notices')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'notices' ? 'border-amber-500 text-amber-700' : 'border-transparent text-slate-500'}`}>
-            <Megaphone className="w-4 h-4" />공지·소통방 ({notices.length + staffChats.length})
+            <Megaphone className="w-4 h-4" />공지·소통방 ({notices.length + visibleStaffChats.length})
           </button>
           <button onClick={() => setActiveTab('timetable')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'timetable' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'}`}>
             <CalendarDays className="w-4 h-4" />시간표
@@ -2378,38 +2525,72 @@ export default function App() {
               </div>
 
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden flex flex-col">
-                <div className="px-4 py-3 bg-indigo-600 text-white flex items-center justify-between gap-2">
+                <div className="px-4 py-3 bg-indigo-600 text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-indigo-200" /><span className="font-bold text-sm">선생님 소통 · 실시간 전달방</span></div>
-                  <span className="text-[11px] text-indigo-100">더블클릭 확인 · 답글 지원</span>
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex bg-indigo-700/80 p-0.5 rounded-lg text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setChatVisibilityFilter('전체')}
+                        className={`px-2 py-0.5 rounded-md transition-colors ${chatVisibilityFilter === '전체' ? 'bg-white text-indigo-700' : 'text-indigo-100 hover:text-white'}`}
+                      >
+                        전체
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setChatVisibilityFilter('비밀')}
+                        className={`px-2 py-0.5 rounded-md transition-colors flex items-center gap-0.5 ${chatVisibilityFilter === '비밀' ? 'bg-violet-500 text-white' : 'text-indigo-100 hover:text-white'}`}
+                      >
+                        <Lock className="w-2.5 h-2.5" />비밀{privateStaffChatCount > 0 ? ` (${privateStaffChatCount})` : ''}
+                      </button>
+                    </div>
+                    <span className="text-[11px] text-indigo-100 hidden sm:inline">더블클릭 확인 · 답글</span>
+                  </div>
                 </div>
 
                 <div ref={staffChatContainerRef} className="p-4 bg-[#e9eef5] h-[440px] overflow-y-auto space-y-3.5">
-                  {staffChats.length === 0 ? (
-                    <div className="text-center py-20 text-slate-500 text-xs">새 교재 배정, 교재 완료, 학생 결석 등 전달할 내용을 자유롭게 적어주세요.</div>
+                  {displayedStaffChats.length === 0 ? (
+                    <div className="text-center py-20 text-slate-500 text-xs">
+                      {chatVisibilityFilter === '비밀'
+                        ? '아직 주고받은 비밀 메시지가 없습니다. 아래에서 비밀 대상을 선택해 메시지를 보내보세요.'
+                        : '새 교재 배정, 교재 완료, 학생 결석 등 전달할 내용을 자유롭게 적어주세요.'}
+                    </div>
                   ) : (
-                    staffChats.map((msg, idx) => {
-                      const prevMsg = idx > 0 ? staffChats[idx - 1] : null;
+                    displayedStaffChats.map((msg, idx) => {
+                      const prevMsg = idx > 0 ? displayedStaffChats[idx - 1] : null;
                       const showDateDivider = !prevMsg || getDateDayKey(prevMsg.createdAt) !== getDateDayKey(msg.createdAt);
                       const isMine = msg.author === currentUser;
+                      const isSecret = Boolean((msg.recipient || '').trim() && msg.recipient !== '전체');
                       const authorTheme = getStaffTheme(msg.author);
                       const checkedList = Array.isArray(msg.checkedBy) ? msg.checkedBy : [];
                       const amIChecked = checkedList.includes(currentUser);
                       const replies = msg.replies || [];
                       const isReplyBoxOpen = openReplyId === msg.id;
                       const tagStyle = msg.tag === '새교재' ? 'bg-orange-500 text-white' : msg.tag === '교재완료' ? 'bg-emerald-600 text-white' : msg.tag === '결석' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white';
+                      const secretPartner = msg.author === '원장' ? msg.recipient : msg.author;
                       return (
                         <React.Fragment key={msg.id}>
                           {showDateDivider && renderDateDivider(msg.createdAt, 'chat_div')}
                           <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
-                            <div className="flex items-center gap-1.5 mb-1 px-1">
+                            <div className="flex items-center gap-1.5 mb-1 px-1 flex-wrap">
                               <span className="text-xs font-extrabold text-slate-800">{msg.author}</span>
+                              {isSecret && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-600 text-white shadow-2xs">
+                                  <Lock className="w-2.5 h-2.5" />
+                                  {isDirector ? `${secretPartner} 비밀` : '원장님과 비밀'}
+                                </span>
+                              )}
                               {msg.tag && <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${tagStyle}`}>{msg.tag}</span>}
                             </div>
                             <div className={`flex items-end gap-1.5 max-w-[92%] ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
                               <div
                                 onDoubleClick={() => handleToggleStaffChatReadCheck(msg)}
                                 title="더블클릭하면 🟥 확인 표시가 됩니다"
-                                className={`rounded-2xl ${isMine ? 'rounded-tr-xs' : 'rounded-tl-xs'} px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border select-none cursor-pointer transition-all ${authorTheme.bubble}`}
+                                className={`rounded-2xl ${isMine ? 'rounded-tr-xs' : 'rounded-tl-xs'} px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border select-none cursor-pointer transition-all ${
+                                  isSecret
+                                    ? 'bg-violet-50 text-slate-900 border-violet-400 ring-1 ring-violet-300/70'
+                                    : authorTheme.bubble
+                                }`}
                               >
                                 {renderTextWithLinks(msg.content)}
                               </div>
@@ -2466,7 +2647,37 @@ export default function App() {
                   )}
                 </div>
 
-                <form onSubmit={handleSendStaffChat} className="p-3 bg-white border-t border-slate-200 space-y-2 mt-auto">
+                <form onSubmit={handleSendStaffChat} className={`p-3 border-t space-y-2 mt-auto transition-colors ${chatRecipient !== '전체' ? 'bg-violet-50/70 border-violet-200' : 'bg-white border-slate-200'}`}>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-bold text-slate-400 mr-0.5">공개:</span>
+                    <button
+                      type="button"
+                      onClick={() => setChatRecipient('전체')}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${chatRecipient === '전체' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                    >
+                      전체
+                    </button>
+                    {isDirector ? (
+                      MAKEUP_TEACHER_ORDER.filter(t => t !== '원장').map(t => (
+                        <button
+                          key={`chat_rcpt_${t}`}
+                          type="button"
+                          onClick={() => setChatRecipient(t)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 ${chatRecipient === t ? 'bg-violet-600 text-white border-violet-600 shadow-2xs' : 'bg-white text-violet-700 border-violet-200 hover:bg-violet-50'}`}
+                        >
+                          <Lock className="w-2.5 h-2.5" />{t}
+                        </button>
+                      ))
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setChatRecipient('원장')}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 ${chatRecipient === '원장' ? 'bg-violet-600 text-white border-violet-600 shadow-2xs' : 'bg-white text-violet-700 border-violet-200 hover:bg-violet-50'}`}
+                      >
+                        <Lock className="w-2.5 h-2.5" />원장님만 (비밀)
+                      </button>
+                    )}
+                  </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[11px] font-bold text-slate-400 mr-0.5">말머리:</span>
                     {[{ label: '전달', active: 'bg-slate-800 text-white border-slate-800' }, { label: '새교재', active: 'bg-orange-500 text-white border-orange-500' }, { label: '교재완료', active: 'bg-emerald-600 text-white border-emerald-600' }, { label: '결석', active: 'bg-rose-600 text-white border-rose-600' }].map(t => (
@@ -2474,8 +2685,28 @@ export default function App() {
                     ))}
                   </div>
                   <div className="flex gap-2 items-end">
-                    <textarea rows={2} placeholder={`${currentUser} 이름으로 전달할 내용을 입력하세요... (Enter 전송)`} value={chatText} onChange={(e) => setChatText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendStaffChat(e); } }} className="flex-1 p-2 border border-slate-300 rounded-xl text-xs sm:text-sm resize-none focus:outline-none focus:border-indigo-600" />
-                    <button type="submit" className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"><Send className="w-3.5 h-3.5" />전송</button>
+                    <textarea
+                      rows={2}
+                      placeholder={
+                        chatRecipient !== '전체'
+                          ? `🔒 ${chatRecipient === '원장' ? '원장님' : `${chatRecipient}님`}에게만 보이는 비밀 메시지를 입력하세요... (Enter 전송)`
+                          : `${currentUser} 이름으로 전달할 내용을 입력하세요... (Enter 전송)`
+                      }
+                      value={chatText}
+                      onChange={(e) => setChatText(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendStaffChat(e); } }}
+                      className={`flex-1 p-2 border rounded-xl text-xs sm:text-sm resize-none focus:outline-none bg-white ${
+                        chatRecipient !== '전체' ? 'border-violet-400 focus:border-violet-600' : 'border-slate-300 focus:border-indigo-600'
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      className={`px-3.5 py-2.5 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0 ${
+                        chatRecipient !== '전체' ? 'bg-violet-600 hover:bg-violet-700' : 'bg-indigo-600 hover:bg-indigo-700'
+                      }`}
+                    >
+                      {chatRecipient !== '전체' ? <><Lock className="w-3.5 h-3.5" />비밀 전송</> : <><Send className="w-3.5 h-3.5" />전송</>}
+                    </button>
                   </div>
                 </form>
               </div>
@@ -3850,6 +4081,26 @@ export default function App() {
             <div className="space-y-3">
               <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setLogViewMode('student')}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                        logViewMode === 'student' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      학생별 보기
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLogViewMode('date')}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                        logViewMode === 'date' ? 'bg-slate-800 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      날짜별 보기
+                    </button>
+                  </div>
                   <input
                     type="date"
                     value={filterLogDate}
@@ -3867,7 +4118,7 @@ export default function App() {
                     className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-slate-50 font-semibold"
                   >
                     <option value="전체">전체 선생님</option>
-                    {STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}
+                    {MAKEUP_TEACHER_ORDER.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                   <select
                     value={gradeFilter}
@@ -3878,8 +4129,8 @@ export default function App() {
                   </select>
                 </div>
 
-                <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
-                  <div className="relative flex-1 sm:w-48">
+                <div className="flex items-center gap-1.5 flex-1 sm:flex-initial justify-end flex-wrap">
+                  <div className="relative flex-1 sm:w-44">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
@@ -3889,24 +4140,163 @@ export default function App() {
                       className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSetAllLogClassesCollapsed(true)}
-                    className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold whitespace-nowrap"
-                  >
-                    모두 접기
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSetAllLogClassesCollapsed(false)}
-                    className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold whitespace-nowrap"
-                  >
-                    모두 펼치기
-                  </button>
+                  {logViewMode === 'student' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleSetAllLogTeachersExpanded('mine')}
+                        className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold whitespace-nowrap"
+                      >
+                        내 일지만
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetAllLogTeachersExpanded('none')}
+                        className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold whitespace-nowrap"
+                      >
+                        모두 접기
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetAllLogTeachersExpanded('all')}
+                        className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold whitespace-nowrap"
+                      >
+                        모두 펼치기
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleSetAllLogClassesCollapsed(true)}
+                        className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold whitespace-nowrap"
+                      >
+                        모두 접기
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetAllLogClassesCollapsed(false)}
+                        className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold whitespace-nowrap"
+                      >
+                        모두 펼치기
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
-              {groupedDailyLogsByClass.length === 0 ? (
+              {logViewMode === 'student' ? (
+                filteredDailyLogs.length === 0 ? (
+                  <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">
+                    조건에 맞는 수업 일지가 없습니다.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {groupedDailyLogsByTeacher.map((section) => {
+                      const isMine = section.teacher === currentUser;
+                      const forceExpand = filterLogTeacher !== '전체' || (Boolean(searchQuery.trim()) && section.totalLogs > 0);
+                      const isExpanded = forceExpand || Boolean(expandedLogTeachers[section.teacher]);
+                      const theme = getStaffTheme(section.teacher);
+
+                      return (
+                        <div key={`log_t_${section.teacher}`} className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => toggleExpandLogTeacher(section.teacher)}
+                            className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors ${
+                              isExpanded ? 'bg-slate-50 border-b border-slate-200' : 'bg-white hover:bg-slate-50/80'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className={`px-2.5 py-0.5 rounded-lg border text-xs font-extrabold ${theme.badge}`}>
+                                {section.teacher}
+                              </span>
+                              {isMine && (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                                  내 일지
+                                </span>
+                              )}
+                              <span className="text-xs font-bold text-slate-700">
+                                학생 {section.studentCount}명
+                              </span>
+                              <span className="text-xs text-slate-400">
+                                · 누적 {section.totalLogs}건
+                              </span>
+                            </div>
+                            <span className="text-xs font-semibold text-slate-500 flex items-center gap-1 shrink-0">
+                              {isExpanded ? <>접기 <ChevronUp className="w-4 h-4" /></> : <>펼치기 <ChevronDown className="w-4 h-4" /></>}
+                            </span>
+                          </button>
+
+                          {isExpanded && (
+                            <div className="p-3.5 space-y-4 bg-slate-50/50">
+                              {section.classGroups.length === 0 ? (
+                                <div className="py-6 text-center text-xs text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">
+                                  등록된 수업 일지가 없습니다.
+                                </div>
+                              ) : (
+                                section.classGroups.map((cg) => (
+                                  <div key={`log_t_${section.teacher}_${cg.className}`} className="space-y-2">
+                                    <div className="flex items-center justify-between px-1">
+                                      <span className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+                                        <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                                        {cg.className}
+                                        <span className="text-[11px] font-semibold text-slate-400">({cg.students.length}명)</span>
+                                      </span>
+                                      <span className="text-[11px] text-slate-400">학생 이름을 클릭하면 누적 일지 전체 보기</span>
+                                    </div>
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+                                      {cg.students.map((stu) => {
+                                        const latest = stu.latestLog;
+                                        const latestHwMark = latest ? normalizeHomeworkMark(latest.homework) : '';
+                                        const hasHwSymbol = ['○', '△', '✕'].includes(latestHwMark);
+                                        return (
+                                          <button
+                                            key={`log_stu_${section.teacher}_${stu.key}`}
+                                            type="button"
+                                            onClick={() => setSelectedLogStudent({
+                                              studentName: stu.studentName,
+                                              grade: stu.grade,
+                                              teacher: section.teacher,
+                                              className: stu.className
+                                            })}
+                                            className="bg-white p-3 rounded-xl border border-slate-200 hover:border-emerald-400 hover:shadow-sm transition-all text-left flex flex-col justify-between gap-1.5 group"
+                                          >
+                                            <div className="flex items-center justify-between gap-1">
+                                              <div className="flex items-center gap-1 min-w-0">
+                                                <span className="font-extrabold text-sm text-slate-900 group-hover:text-emerald-700 truncate">{stu.studentName}</span>
+                                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{stu.grade}</span>
+                                              </div>
+                                              {hasHwSymbol && renderHomeworkDisplayBadge(latest.homework)}
+                                            </div>
+                                            {latest?.progress ? (
+                                              <div className="text-[11px] text-slate-600 truncate">
+                                                {latest.progress}
+                                              </div>
+                                            ) : (
+                                              <div className="text-[11px] text-slate-400 truncate">
+                                                {latest?.homeworkNote || latest?.attitude || '기록 보기'}
+                                              </div>
+                                            )}
+                                            <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100">
+                                              <span>최근 {latest?.date ? latest.date.slice(5) : '-'}</span>
+                                              <span className="font-bold text-emerald-700">{stu.logs.length}건 ›</span>
+                                            </div>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              ) : groupedDailyLogsByClass.length === 0 ? (
                 <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">
                   조건에 맞는 수업 일지가 없습니다.
                 </div>
@@ -4505,6 +4895,131 @@ export default function App() {
                     </div>
                   ))}
                 </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {selectedLogStudent && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setSelectedLogStudent(null)}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-xl flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+            {(() => {
+              const stuLogs = dailyLogs
+                .filter(l => {
+                  const nameMatch = (l.studentName || '').trim() === selectedLogStudent.studentName;
+                  const gradeMatch = !selectedLogStudent.grade || selectedLogStudent.grade === '미지정' || (l.grade || '미지정') === selectedLogStudent.grade;
+                  if (!nameMatch || !gradeMatch) return false;
+                  if (filterLogDate && l.date !== filterLogDate) return false;
+                  return true;
+                })
+                .sort((a, b) => {
+                  const dateCmp = (b.date || '').localeCompare(a.date || '');
+                  if (dateCmp !== 0) return dateCmp;
+                  return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+                });
+
+              const hwCounts = { '○': 0, '△': 0, '✕': 0 };
+              stuLogs.forEach(l => {
+                const mk = normalizeHomeworkMark(l.homework);
+                if (hwCounts[mk] !== undefined) hwCounts[mk] += 1;
+              });
+              const theme = getStaffTheme(selectedLogStudent.teacher);
+
+              return (
+                <>
+                  <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-extrabold text-lg text-slate-900">{selectedLogStudent.studentName}</h3>
+                        <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">{selectedLogStudent.grade}</span>
+                        {selectedLogStudent.className && selectedLogStudent.className !== '반 미지정' && (
+                          <span className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{selectedLogStudent.className}</span>
+                        )}
+                        <span className={`text-xs font-bold px-2 py-0.5 rounded border ${theme.badge}`}>{selectedLogStudent.teacher}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+                        <span className="font-bold text-slate-700">누적 일지 {stuLogs.length}건</span>
+                        <span>·</span>
+                        <span className="text-emerald-700 font-bold">○ {hwCounts['○']}</span>
+                        <span className="text-amber-700 font-bold">△ {hwCounts['△']}</span>
+                        <span className="text-rose-700 font-bold">✕ {hwCounts['✕']}</span>
+                        {filterLogDate && <span className="text-indigo-600 font-semibold">({filterLogDate} 필터 적용중)</span>}
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => setSelectedLogStudent(null)} className="p-1 text-slate-400 hover:text-slate-700">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="mt-3 overflow-y-auto space-y-2.5 pr-1">
+                    {stuLogs.length === 0 ? (
+                      <div className="text-center py-10 text-xs text-slate-400">표시할 수업 일지가 없습니다.</div>
+                    ) : (
+                      stuLogs.map((log) => {
+                        const hwMark = normalizeHomeworkMark(log.homework);
+                        const hasHwSymbol = ['○', '△', '✕'].includes(hwMark);
+                        return (
+                          <div key={`stu_modal_log_${log.id}`} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
+                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-extrabold text-xs text-slate-800 flex items-center gap-1">
+                                  <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                                  {log.date || '날짜 미지정'}
+                                </span>
+                                {log.teacher && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{log.teacher}</span>
+                                )}
+                                {log.classTime && (
+                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white text-slate-500 border border-slate-200">{log.classTime}</span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {hasHwSymbol && renderHomeworkDisplayBadge(log.homework)}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedLogStudent(null);
+                                    handleEditDailyLog(log);
+                                  }}
+                                  className="p-1 text-slate-400 hover:text-indigo-600"
+                                  title="수정"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteDailyLog(log.id)}
+                                  className="p-1 text-slate-400 hover:text-red-500"
+                                  title="삭제"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {log.progress && (
+                              <div className="text-xs text-slate-800 leading-relaxed">
+                                <span className="font-bold text-indigo-700 mr-1">[진도]</span>{log.progress}
+                              </div>
+                            )}
+                            {(log.homeworkNote || (log.homework && !hasHwSymbol)) && (
+                              <div className="text-xs text-slate-800 leading-relaxed">
+                                <span className="font-bold text-emerald-700 mr-1">[숙제]</span>
+                                {[log.homeworkNote, !hasHwSymbol ? log.homework : ''].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
+                            {log.attitude && (
+                              <div className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200/80 leading-relaxed">
+                                {log.attitude}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
               );
             })()}
           </div>
