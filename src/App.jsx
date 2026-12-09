@@ -1840,11 +1840,17 @@ export default function App() {
     return true;
   }), [notices, noticeFilter]);
 
-  const getMakeupEffectiveTeacher = (item) => {
-    const matchedRoster = allRosterStudents.find(
-      s => s.studentName === item.studentName && (!item.grade || item.grade === '미지정' || s.grade === item.grade)
-    );
-    return item.makeupTeacher || matchedRoster?.assignedTeacher || '원장';
+  const getMakeupHomeroomTeacher = (item) => {
+    const cleanName = (item.studentName || '').trim();
+    const hasSpecificGrade = Boolean(item.grade && item.grade !== '미지정');
+    if (hasSpecificGrade) {
+      const exactRoster = allRosterStudents.find(s => s.studentName === cleanName && s.grade === item.grade);
+      if (exactRoster) {
+        return exactRoster.assignedTeacher || item.makeupTeacher || '원장';
+      }
+    }
+    const fallbackRoster = allRosterStudents.find(s => s.studentName === cleanName && s.assignedTeacher);
+    return fallbackRoster?.assignedTeacher || item.makeupTeacher || '원장';
   };
 
   const pendingMakeups = useMemo(() => {
@@ -1861,8 +1867,8 @@ export default function App() {
     return makeups
       .filter(m => m.status !== 'completed')
       .filter(m => {
-        const effectiveTeacher = getMakeupEffectiveTeacher(m);
-        if (makeupTeacherFilter !== '전체' && effectiveTeacher !== makeupTeacherFilter) return false;
+        const homeroomTeacher = getMakeupHomeroomTeacher(m);
+        if (makeupTeacherFilter !== '전체' && homeroomTeacher !== makeupTeacherFilter) return false;
         if (searchQuery && !(m.studentName || '').includes(searchQuery)) return false;
         return true;
       })
@@ -1883,7 +1889,7 @@ export default function App() {
 
     const extras = [];
     pendingMakeups.forEach(item => {
-      const teacher = getMakeupEffectiveTeacher(item);
+      const teacher = getMakeupHomeroomTeacher(item);
       if (grouped[teacher]) {
         grouped[teacher].push(item);
       } else {
@@ -2792,7 +2798,7 @@ export default function App() {
 
               <div className="flex flex-wrap items-center justify-between gap-1 px-1">
                 <h3 className="text-sm font-extrabold text-rose-800 flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>보강 필요 / 예정 학생 ({pendingMakeups.length}명)</h3>
-                <span className="text-[11px] text-slate-400">선생님별 세로 정렬 · 최근 결석일이 아랫줄 · 카드를 클릭하면 상세 내용 확인 및 일정 입력</span>
+                <span className="text-[11px] text-slate-400">담임선생님별 세로 정렬 · 최근 결석일이 아랫줄 · 카드를 클릭하면 상세 내용 확인 및 일정 입력</span>
               </div>
 
               {pendingMakeups.length === 0 ? (
