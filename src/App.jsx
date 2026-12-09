@@ -1856,16 +1856,53 @@ export default function App() {
 
     const byDate = {};
     makeups.forEach(item => {
-      if (makeupTeacherFilter !== '전체' && item.makeupTeacher !== makeupTeacherFilter) return;
+      const matchedRoster = allRosterStudents.find(
+        s => s.studentName === item.studentName && (!item.grade || item.grade === '미지정' || s.grade === item.grade)
+      );
+      const effectiveTeacher = item.makeupTeacher || matchedRoster?.assignedTeacher || '원장';
+      if (makeupTeacherFilter !== '전체' && effectiveTeacher !== makeupTeacherFilter) return;
       if (searchQuery && !(item.studentName || '').includes(searchQuery)) return;
-      const parsed = parseMakeupDateInfo(item.makeupDateTime, item.absenceDate);
-      if (!parsed) return;
-      if (!byDate[parsed.dateKey]) byDate[parsed.dateKey] = [];
-      byDate[parsed.dateKey].push({ ...item, parsedTimeText: parsed.timeText });
+
+      if (item.absenceDate && /^\d{4}-\d{2}-\d{2}$/.test(item.absenceDate)) {
+        const absKey = item.absenceDate;
+        if (!byDate[absKey]) byDate[absKey] = [];
+        byDate[absKey].push({
+          id: item.id,
+          rawItem: item,
+          calType: 'absence',
+          studentName: item.studentName,
+          grade: item.grade,
+          reasonText: item.absenceReason || '',
+          teacherName: effectiveTeacher,
+          status: item.status,
+          sortOrder: 0
+        });
+      }
+
+      const parsedMakeup = parseMakeupDateInfo(item.makeupDateTime, item.absenceDate);
+      if (parsedMakeup) {
+        const mkKey = parsedMakeup.dateKey;
+        if (!byDate[mkKey]) byDate[mkKey] = [];
+        byDate[mkKey].push({
+          id: item.id,
+          rawItem: item,
+          calType: 'makeup',
+          studentName: item.studentName,
+          grade: item.grade,
+          parsedTimeText: parsedMakeup.timeText,
+          teacherName: effectiveTeacher,
+          status: item.status,
+          sortOrder: 1
+        });
+      }
     });
 
     Object.values(byDate).forEach(arr => {
-      arr.sort((a, b) => (a.status === 'completed' ? 1 : 0) - (b.status === 'completed' ? 1 : 0) || (a.parsedTimeText || '').localeCompare(b.parsedTimeText || ''));
+      arr.sort((a, b) =>
+        a.sortOrder - b.sortOrder ||
+        (a.status === 'completed' ? 1 : 0) - (b.status === 'completed' ? 1 : 0) ||
+        (a.parsedTimeText || '').localeCompare(b.parsedTimeText || '')
+      );
     });
 
     const cells = [];
@@ -1879,7 +1916,7 @@ export default function App() {
     const todayKey = getTodayStr();
     const todayItems = byDate[todayKey] || [];
     return { year, month, cells, todayKey, todayItems };
-  }, [makeupCalMonth, makeups, makeupTeacherFilter, searchQuery]);
+  }, [makeupCalMonth, makeups, allRosterStudents, makeupTeacherFilter, searchQuery]);
 
   const shiftMakeupCalMonth = (delta) => {
     const [yStr, mStr] = (makeupCalMonth || getCurrentMonthStr()).split('-');
@@ -2542,7 +2579,7 @@ export default function App() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <CalendarDays className="w-5 h-5 text-indigo-600" />
                     <span className="font-extrabold text-slate-900 text-sm sm:text-base">
-                      {makeupCalendarData.year}년 {makeupCalendarData.month}월 보강 달력
+                      {makeupCalendarData.year}년 {makeupCalendarData.month}월 결석,보강달력
                     </span>
                     <div className="flex items-center gap-1">
                       <button
@@ -2570,13 +2607,23 @@ export default function App() {
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-extrabold">
+                      결석(빨강)
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-extrabold">
+                      보강(담당별)
+                    </span>
                     <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-100 border border-amber-300 text-xs font-extrabold text-amber-950">
-                      <span>📌 오늘({makeupCalendarData.todayKey.slice(5).replace('-', '/')}) 보강:</span>
+                      <span>📌 오늘({makeupCalendarData.todayKey.slice(5).replace('-', '/')}) 결석·보강:</span>
                       {makeupCalendarData.todayItems.length === 0 ? (
                         <span className="font-semibold text-amber-800">없음</span>
                       ) : (
                         <span>
-                          {makeupCalendarData.todayItems.map(it => `${it.studentName}${it.parsedTimeText ? `(${it.parsedTimeText})` : ''}`).join(', ')}
+                          {makeupCalendarData.todayItems.map(it =>
+                            it.calType === 'absence'
+                              ? `결석:${it.studentName}`
+                              : `보강:${it.studentName}${it.parsedTimeText ? `(${it.parsedTimeText})` : ''}`
+                          ).join(', ')}
                         </span>
                       )}
                     </div>
@@ -2638,23 +2685,40 @@ export default function App() {
 
                               <div className="space-y-1">
                                 {cell.items.map((mk) => {
-                                  const isDone = mk.status === 'completed';
-                                  const theme = getStaffTheme(mk.makeupTeacher || '원장');
+                                  const isAbsence = mk.calType === 'absence';
+                                  const isDone = !isAbsence && mk.status === 'completed';
+                                  const theme = getStaffTheme(mk.teacherName || '원장');
+                                  const badgeStyle = isAbsence
+                                    ? 'bg-rose-100 text-rose-900 border-rose-300 hover:bg-rose-200/80 shadow-2xs'
+                                    : isDone
+                                    ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                                    : `${theme.badge} hover:opacity-85 shadow-2xs`;
                                   return (
                                     <button
-                                      key={`cal_mk_${mk.id}`}
+                                      key={`cal_${mk.calType}_${mk.id}_${cell.dateKey}`}
                                       type="button"
-                                      onClick={() => setSelectedMakeup(mk)}
-                                      title={`${mk.studentName}(${mk.grade}) · ${mk.makeupDateTime} · 담당: ${mk.makeupTeacher || '원장'}`}
-                                      className={`w-full text-left px-1.5 py-1 rounded-md text-[11px] font-bold border leading-tight transition-all truncate ${
-                                        isDone
-                                          ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
-                                          : `${theme.badge} hover:opacity-85 shadow-2xs`
-                                      }`}
+                                      onClick={() => setSelectedMakeup(mk.rawItem)}
+                                      title={
+                                        isAbsence
+                                          ? `[결석] ${mk.studentName}(${mk.grade}) · 결석일: ${cell.dateKey}${mk.reasonText ? ` · 사유: ${mk.reasonText}` : ''}`
+                                          : `[보강] ${mk.studentName}(${mk.grade}) · ${mk.rawItem.makeupDateTime} · 담당: ${mk.teacherName}`
+                                      }
+                                      className={`w-full text-left px-1.5 py-1 rounded-md text-[11px] font-bold border leading-tight transition-all truncate ${badgeStyle}`}
                                     >
-                                      <span className="font-extrabold">{mk.studentName}</span>
-                                      {mk.parsedTimeText ? ` ${mk.parsedTimeText}` : ''}
-                                      <span className="text-[10px] opacity-80 ml-1">({(mk.makeupTeacher || '원장').replace('T', '')})</span>
+                                      {isAbsence ? (
+                                        <>
+                                          <span className="text-[10px] font-black text-rose-700 mr-1">결석</span>
+                                          <span className="font-extrabold">{mk.studentName}</span>
+                                          {mk.reasonText ? ` (${mk.reasonText})` : ''}
+                                        </>
+                                      ) : (
+                                        <>
+                                          <span className="text-[10px] font-black opacity-85 mr-1">보강</span>
+                                          <span className="font-extrabold">{mk.studentName}</span>
+                                          {mk.parsedTimeText ? ` ${mk.parsedTimeText}` : ''}
+                                          <span className="text-[10px] opacity-80 ml-1">({(mk.teacherName || '원장').replace('T', '')})</span>
+                                        </>
+                                      )}
                                     </button>
                                   );
                                 })}
