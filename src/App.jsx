@@ -330,6 +330,32 @@ const parseWaitlistScheduleInfo = (item) => {
   return { days, timeStr, teacher };
 };
 
+
+const renderTextWithLinks = (text) => {
+  if (!text) return null;
+  const str = String(text);
+  const urlRegex = /(https?:\/\/[^\s]+)/g;
+  const parts = str.split(urlRegex);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\/[^\s]+$/.test(part)) {
+      return (
+        <a
+          key={`url_${idx}`}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="text-blue-600 hover:text-blue-800 underline break-all font-medium"
+        >
+          {part}
+        </a>
+      );
+    }
+    return <React.Fragment key={`txt_${idx}`}>{part}</React.Fragment>;
+  });
+};
+
 const normalizeHomeworkMark = (val) => {
   if (!val) return '';
   const trimmed = String(val).trim();
@@ -1726,7 +1752,31 @@ export default function App() {
         const savedDraft = monthlyDrafts[draftId];
         const progressLines = stuLogs.filter(l => l.progress).map(l => `• ${l.date.slice(5).replace('-', '/')}: ${l.progress}`).join('\n');
         const attitudeLines = stuLogs.filter(l => l.attitude).map(l => `• ${l.date.slice(5).replace('-', '/')}: ${l.attitude}`).join('\n');
-        const autoMessage = `[이화수풀림수학학원 ${monthNum}월 학습 안내]\n안녕하세요, ${stu.studentName} 학생 학부모님. ${monthNum}월 한 달간 학습 현황을 안내해 드립니다.\n\n■ 사용 교재\n• 진행 중: ${usingBooks.length > 0 ? usingBooks.join(', ') : '교재 확인 중'}\n${completedBooks.length > 0 ? `• 학습 완료: ${completedBooks.join(', ')}\n` : ''}\n■ ${monthNum}월 수업 진도\n${progressLines || '• 수업 진도 기록을 입력해 주세요.'}\n\n■ 수업 태도 및 특이사항\n${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}\n\n궁금하신 점은 언제든 편하게 연락 주세요. 감사합니다.`;
+
+        const hwMarksInMonth = stuLogs
+          .map(l => ({ mark: normalizeHomeworkMark(l.homework), shortDate: (l.date || '').slice(5).replace('-', '/') }))
+          .filter(x => ['○', '△', '✕'].includes(x.mark));
+
+        const doneCount = hwMarksInMonth.filter(x => x.mark === '○').length;
+        const partialItems = hwMarksInMonth.filter(x => x.mark === '△');
+        const missingItems = hwMarksInMonth.filter(x => x.mark === '✕');
+
+        let homeworkSummaryLine = '• 숙제 완성도: 해당 월 숙제 체크 기록이 없습니다.';
+        if (hwMarksInMonth.length > 0) {
+          const parts = [];
+          if (doneCount > 0) parts.push(`완료 ${doneCount}회`);
+          if (partialItems.length > 0) {
+            const datesStr = partialItems.map(x => x.shortDate).filter(Boolean).join(', ');
+            parts.push(`일부 미완료 ${partialItems.length}회${datesStr ? `(${datesStr})` : ''}`);
+          }
+          if (missingItems.length > 0) {
+            const datesStr = missingItems.map(x => x.shortDate).filter(Boolean).join(', ');
+            parts.push(`미제출 ${missingItems.length}회${datesStr ? `(${datesStr})` : ''}`);
+          }
+          homeworkSummaryLine = `• 숙제 완성도: ${parts.join(' / ')}`;
+        }
+
+        const autoMessage = `[이화수풀림수학학원 ${monthNum}월 학습 안내]\n안녕하세요, ${stu.studentName} 학생 학부모님. ${monthNum}월 한 달간 학습 현황을 안내해 드립니다.\n\n■ 사용 교재\n• 진행 중: ${usingBooks.length > 0 ? usingBooks.join(', ') : '교재 확인 중'}\n${completedBooks.length > 0 ? `• 학습 완료: ${completedBooks.join(', ')}\n` : ''}\n■ ${monthNum}월 수업 진도\n${progressLines || '• 수업 진도 기록을 입력해 주세요.'}\n\n■ 숙제 완성도 및 수업 태도\n${homeworkSummaryLine}\n${attitudeLines || '• 성실하게 수업에 참여하고 있습니다.'}\n\n궁금하신 점은 언제든 편하게 연락 주세요. 감사합니다.`;
         return {
           ...stu, draftId, logs: stuLogs, usingBooks, completedBooks,
           defaultMessage: savedDraft?.message || autoMessage,
@@ -2119,7 +2169,7 @@ export default function App() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   {pinnedNotices.map(item => (
                     <div key={`pin_${item.id}`} className="bg-white/95 border border-amber-200 rounded-xl p-2.5 flex items-start justify-between gap-2">
-                      <div className="text-xs sm:text-sm text-slate-900 whitespace-pre-wrap leading-relaxed font-medium">{item.content}</div>
+                      <div className="text-xs sm:text-sm text-slate-900 whitespace-pre-wrap leading-relaxed font-medium">{renderTextWithLinks(item.content)}</div>
                       {isDirector && <button type="button" onClick={() => handleToggleNoticePin(item)} className="text-[11px] text-amber-700 hover:underline shrink-0 font-semibold">해제</button>}
                     </div>
                   ))}
@@ -2171,7 +2221,7 @@ export default function App() {
                                   isPinned ? 'bg-amber-50 border-amber-300 text-slate-900' : isNewFriend ? 'bg-emerald-50/70 border-emerald-300 text-slate-900' : isWeekly ? 'bg-white border-indigo-200 text-slate-900' : 'bg-white border-slate-200 text-slate-800'
                                 }`}
                               >
-                                {item.content}
+                                {renderTextWithLinks(item.content)}
                               </div>
                               <div className="flex flex-col items-start gap-0.5 shrink-0 pb-0.5">
                                 <span className="text-[10px] text-slate-400">{formatNoticeTime(item.createdAt)}</span>
@@ -2260,7 +2310,7 @@ export default function App() {
                                 title="더블클릭하면 🟥 확인 표시가 됩니다"
                                 className={`rounded-2xl ${isMine ? 'rounded-tr-xs' : 'rounded-tl-xs'} px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border select-none cursor-pointer transition-all ${authorTheme.bubble}`}
                               >
-                                {msg.content}
+                                {renderTextWithLinks(msg.content)}
                               </div>
                               <div className={`flex flex-col gap-0.5 shrink-0 pb-0.5 ${isMine ? 'items-end' : 'items-start'}`}>
                                 <span className="text-[10px] text-slate-500">{formatNoticeTime(msg.createdAt)}</span>
@@ -2292,7 +2342,7 @@ export default function App() {
                                       <CornerDownRight className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
                                       <div className="min-w-0">
                                         <span className="font-extrabold text-indigo-700 mr-1.5">{rep.author}:</span>
-                                        <span className="text-slate-800 break-words whitespace-pre-wrap">{rep.content}</span>
+                                        <span className="text-slate-800 break-words whitespace-pre-wrap">{renderTextWithLinks(rep.content)}</span>
                                         <span className="text-[10px] text-slate-400 ml-1.5">{formatNoticeTime(rep.createdAt)}</span>
                                       </div>
                                     </div>
