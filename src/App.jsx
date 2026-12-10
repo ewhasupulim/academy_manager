@@ -157,6 +157,58 @@ const getKoreanHoliday = (dateKey) => {
   return FIXED_KR_HOLIDAYS[mmdd] || '';
 };
 
+const parseBirthMonthDay = (raw) => {
+  const s = (raw || '').trim();
+  if (!s) return '';
+  let m = 0, d = 0;
+  let match = s.match(/^(\d{4})[-./\s]+(\d{1,2})[-./\s]+(\d{1,2})$/);
+  if (match) {
+    m = parseInt(match[2], 10);
+    d = parseInt(match[3], 10);
+  } else if ((match = s.match(/^(\d{2})[-./\s]+(\d{1,2})[-./\s]+(\d{1,2})$/))) {
+    m = parseInt(match[2], 10);
+    d = parseInt(match[3], 10);
+  } else if ((match = s.match(/^(\d{4})(\d{2})(\d{2})$/))) {
+    m = parseInt(match[2], 10);
+    d = parseInt(match[3], 10);
+  } else if ((match = s.match(/^(\d{2})(\d{2})(\d{2})$/))) {
+    m = parseInt(match[2], 10);
+    d = parseInt(match[3], 10);
+  } else if ((match = s.match(/^(\d{1,2})[-./월\s]+(\d{1,2})일?$/))) {
+    m = parseInt(match[1], 10);
+    d = parseInt(match[2], 10);
+  }
+  if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+    return `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+  return '';
+};
+
+const formatStudentSchoolGrade = (school, grade) => {
+  const sch = (school || '').trim();
+  const grd = (grade || '').trim();
+  const hasGrade = Boolean(grd && grd !== '미지정');
+  if (!sch) return hasGrade ? grd : '';
+  if (!hasGrade) return sch;
+  const gradeNum = grd.replace(/^[초중고]/, '');
+  if ((sch.endsWith('초') && grd.startsWith('초')) ||
+      (sch.endsWith('중') && grd.startsWith('중')) ||
+      (sch.endsWith('고') && grd.startsWith('고'))) {
+    return `${sch}${gradeNum}`;
+  }
+  if ((sch.endsWith('초등학교') && grd.startsWith('초')) ||
+      (sch.endsWith('중학교') && grd.startsWith('중')) ||
+      (sch.endsWith('고등학교') && grd.startsWith('고'))) {
+    return `${sch.replace(/학교$/, '')}${gradeNum}`;
+  }
+  return `${sch} ${grd}`;
+};
+
+const formatBirthdayLabel = (stu) => {
+  const sg = formatStudentSchoolGrade(stu.school, stu.grade);
+  return sg ? `${stu.studentName}(${sg})생일` : `${stu.studentName} 생일`;
+};
+
 const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
 const MAKEUP_TEACHER_ORDER = ['원장', '문세영T', '최유민T', '박수민T', '임옥선T'];
 
@@ -211,6 +263,41 @@ const getStaffTheme = (staffName) =>
   STAFF_CHAT_THEMES[staffName] || {
     bubble: 'bg-slate-200/85 text-slate-900 border-slate-300',
     badge: 'bg-slate-100 text-slate-800 border-slate-300'
+  };
+
+const STAFF_CARD_THEMES = {
+  '원장': {
+    card: 'bg-sky-50/90 border-sky-300 hover:border-sky-400',
+    divider: 'border-sky-200/80',
+    activeBtn: 'bg-sky-600 text-white shadow-2xs'
+  },
+  '문세영T': {
+    card: 'bg-pink-50/90 border-pink-300 hover:border-pink-400',
+    divider: 'border-pink-200/80',
+    activeBtn: 'bg-pink-600 text-white shadow-2xs'
+  },
+  '최유민T': {
+    card: 'bg-purple-50/90 border-purple-300 hover:border-purple-400',
+    divider: 'border-purple-200/80',
+    activeBtn: 'bg-purple-600 text-white shadow-2xs'
+  },
+  '박수민T': {
+    card: 'bg-emerald-50/90 border-emerald-300 hover:border-emerald-400',
+    divider: 'border-emerald-200/80',
+    activeBtn: 'bg-emerald-600 text-white shadow-2xs'
+  },
+  '임옥선T': {
+    card: 'bg-amber-50/90 border-amber-300 hover:border-amber-400',
+    divider: 'border-amber-200/80',
+    activeBtn: 'bg-amber-500 text-white shadow-2xs'
+  }
+};
+
+const getStaffCardTheme = (staffName) =>
+  STAFF_CARD_THEMES[staffName] || {
+    card: 'bg-white border-slate-200 hover:border-indigo-300',
+    divider: 'border-slate-100',
+    activeBtn: 'bg-indigo-600 text-white shadow-2xs'
   };
 
 const WEEKDAYS = [
@@ -574,6 +661,8 @@ export default function App() {
   const [directorEvents, setDirectorEvents] = useState([]);
   const [dirCalMonth, setDirCalMonth] = useState(getCurrentMonthStr());
   const [dirCalCategoryFilter, setDirCalCategoryFilter] = useState('all');
+  const [showBirthdayPopup, setShowBirthdayPopup] = useState(false);
+  const birthdayPopupShownRef = useRef('');
   const [showDirEventModal, setShowDirEventModal] = useState(false);
   const [editingDirEventId, setEditingDirEventId] = useState(null);
   const [dirEventTitle, setDirEventTitle] = useState('');
@@ -595,6 +684,7 @@ export default function App() {
   const [regStudentGrade, setRegStudentGrade] = useState('초5');
   const [regStudentTeacher, setRegStudentTeacher] = useState('');
   const [regStudentClass, setRegStudentClass] = useState('');
+  const [regStudentBirthDate, setRegStudentBirthDate] = useState('');
 
   const [logEntryMode, setLogEntryMode] = useState('batch');
   const [showLogInputForm, setShowLogInputForm] = useState(true);
@@ -633,6 +723,8 @@ export default function App() {
   const [editedMessages, setEditedMessages] = useState({});
 
   const [assignTeacherFilter, setAssignTeacherFilter] = useState('전체');
+  const [assignSchoolFilter, setAssignSchoolFilter] = useState('전체');
+  const [assignSortBy, setAssignSortBy] = useState('grade');
   const [assignPasteText, setAssignPasteText] = useState('');
 
   const showToast = (msg) => {
@@ -822,6 +914,8 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    birthdayPopupShownRef.current = '';
+    setShowBirthdayPopup(false);
     sessionStorage.removeItem('academy_user');
     setCurrentUser('');
     setPinInput('');
@@ -1294,6 +1388,7 @@ export default function App() {
           assignedTeacher: studentTeachers[key]?.teacher || '',
           classTime: studentTeachers[key]?.classTime || latestClassFromLogs[key] || '',
           school: studentTeachers[key]?.school || '',
+          birthDate: studentTeachers[key]?.birthDate || '',
           parentPhone: studentTeachers[key]?.parentPhone || ''
         });
       }
@@ -1307,6 +1402,7 @@ export default function App() {
           assignedTeacher: studentTeachers[key]?.teacher || '',
           classTime: studentTeachers[key]?.classTime || l.classTime || '',
           school: studentTeachers[key]?.school || '',
+          birthDate: studentTeachers[key]?.birthDate || '',
           parentPhone: studentTeachers[key]?.parentPhone || ''
         });
       }
@@ -1319,6 +1415,7 @@ export default function App() {
           assignedTeacher: st.teacher || '',
           classTime: st.classTime || latestClassFromLogs[key] || '',
           school: st.school || '',
+          birthDate: st.birthDate || '',
           parentPhone: st.parentPhone || ''
         });
       }
@@ -1352,10 +1449,12 @@ export default function App() {
       grade: regStudentGrade,
       teacher: regStudentTeacher || '',
       classTime: regStudentClass.trim() || '',
+      birthDate: regStudentBirthDate.trim() || '',
       updatedAt: Date.now()
     });
     setRegStudentName('');
     setRegStudentSchool('');
+    setRegStudentBirthDate('');
     showToast(`신규 학생 ${cleanName}(${regStudentGrade})이 등록되었습니다.`);
   };
 
@@ -1406,6 +1505,20 @@ export default function App() {
     showToast(newSchoolVal.trim() ? `${studentName}(${grade}) 학교가 [${newSchoolVal.trim()}]로 저장되었습니다.` : `${studentName}(${grade}) 학교 정보가 해제되었습니다.`);
   };
 
+  const handleUpdateStudentBirthDate = async (studentName, grade, newBirthVal) => {
+    if (!isDirector) return;
+    const docId = `${studentName}_${grade}`;
+    await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+      studentName,
+      grade,
+      birthDate: newBirthVal.trim(),
+      teacher: studentTeachers[docId]?.teacher || '',
+      classTime: studentTeachers[docId]?.classTime || '',
+      updatedAt: Date.now()
+    }, { merge: true });
+    showToast(newBirthVal.trim() ? `${studentName}(${grade}) 생년월일이 [${newBirthVal.trim()}]로 저장되었습니다.` : `${studentName}(${grade}) 생년월일이 해제되었습니다.`);
+  };
+
   const handleBulkAssignPaste = async () => {
     if (!isDirector || !assignPasteText.trim()) return;
     const batch = writeBatch(db);
@@ -1415,21 +1528,23 @@ export default function App() {
       if (cols.length < 2) return;
       const studentName = cols[0];
       if (!studentName || studentName === '학생명' || studentName === '이름') return;
-      let grade = '미지정', teacherRaw = '', classRaw = '', schoolRaw = '';
+      let grade = '미지정', teacherRaw = '', classRaw = '', schoolRaw = '', birthRaw = '';
       if (cols.length >= 3 && /^(초|중|고)\d/.test(cols[1])) {
         grade = cols[1];
         teacherRaw = cols[2] || '';
         classRaw = cols[3] || '';
         schoolRaw = cols[4] || '';
+        birthRaw = cols[5] || '';
       } else {
         const matched = allRosterStudents.find(s => s.studentName === studentName);
         if (matched) grade = matched.grade;
         teacherRaw = cols[1] || '';
         classRaw = cols[2] || '';
         schoolRaw = cols[3] || '';
+        birthRaw = cols[4] || '';
       }
       const matchedStaff = STAFF_LIST.find(st => st === teacherRaw || st.replace('T', '') === teacherRaw.replace('T', ''));
-      if (matchedStaff || classRaw || schoolRaw) {
+      if (matchedStaff || classRaw || schoolRaw || birthRaw) {
         const docId = `${studentName}_${grade}`;
         const existing = studentTeachers[docId] || {};
         batch.set(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
@@ -1438,6 +1553,7 @@ export default function App() {
           teacher: matchedStaff || existing.teacher || '',
           classTime: classRaw || existing.classTime || '',
           school: schoolRaw || existing.school || '',
+          birthDate: birthRaw || existing.birthDate || '',
           updatedAt: Date.now()
         }, { merge: true });
         count++;
@@ -1446,9 +1562,9 @@ export default function App() {
     if (count > 0) {
       await batch.commit();
       setAssignPasteText('');
-      showToast(`총 ${count}명의 담당 선생님·반·학교 정보가 일괄 적용되었습니다.`);
+      showToast(`총 ${count}명의 담당 선생님·반·학교·생년월일 정보가 일괄 적용되었습니다.`);
     } else {
-      alert('인식된 데이터가 없습니다. 엑셀에서 [학생명 / 학년 / 담당선생님 / 반 / 학교] 열을 복사해 붙여넣어 주세요.');
+      alert('인식된 데이터가 없습니다. 엑셀에서 [학생명 / 학년 / 담당선생님 / 반 / 학교 / 생년월일] 열을 복사해 붙여넣어 주세요.');
     }
   };
 
@@ -2073,13 +2189,49 @@ export default function App() {
   const sentReportCount = useMemo(() => baseMonthlyReportList.filter(s => s.isSent).length, [baseMonthlyReportList]);
   const unsentReportCount = baseMonthlyReportList.length - sentReportCount;
 
-  const filteredAssignStudents = useMemo(() => allRosterStudents.filter(stu => {
-    if (gradeFilter !== '전체' && stu.grade !== gradeFilter) return false;
-    if (searchQuery && !stu.studentName.includes(searchQuery) && !(stu.school || '').includes(searchQuery)) return false;
-    if (assignTeacherFilter === '미배정') return !stu.assignedTeacher;
-    if (assignTeacherFilter !== '전체' && stu.assignedTeacher !== assignTeacherFilter) return false;
-    return true;
-  }), [allRosterStudents, gradeFilter, searchQuery, assignTeacherFilter]);
+  const availableSchools = useMemo(() => {
+    const map = new Map();
+    let emptyCount = 0;
+    allRosterStudents.forEach(stu => {
+      const sch = (stu.school || '').trim();
+      if (sch) {
+        map.set(sch, (map.get(sch) || 0) + 1);
+      } else {
+        emptyCount += 1;
+      }
+    });
+    const list = Array.from(map.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    if (emptyCount > 0) list.push({ name: '미입력', count: emptyCount });
+    return list;
+  }, [allRosterStudents]);
+
+  const filteredAssignStudents = useMemo(() => {
+    const list = allRosterStudents.filter(stu => {
+      if (gradeFilter !== '전체' && stu.grade !== gradeFilter) return false;
+      if (searchQuery && !stu.studentName.includes(searchQuery) && !(stu.school || '').includes(searchQuery)) return false;
+      if (assignTeacherFilter === '미배정' && stu.assignedTeacher) return false;
+      if (assignTeacherFilter !== '전체' && assignTeacherFilter !== '미배정' && stu.assignedTeacher !== assignTeacherFilter) return false;
+      const stuSchool = (stu.school || '').trim();
+      if (assignSchoolFilter === '미입력' && stuSchool) return false;
+      if (assignSchoolFilter !== '전체' && assignSchoolFilter !== '미입력' && stuSchool !== assignSchoolFilter) return false;
+      return true;
+    });
+
+    if (assignSortBy === 'school') {
+      return [...list].sort((a, b) => {
+        const schA = (a.school || '').trim();
+        const schB = (b.school || '').trim();
+        if (!schA && schB) return 1;
+        if (schA && !schB) return -1;
+        const schCmp = schA.localeCompare(schB, 'ko');
+        if (schCmp !== 0) return schCmp;
+        return a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName, 'ko');
+      });
+    }
+    return list;
+  }, [allRosterStudents, gradeFilter, searchQuery, assignTeacherFilter, assignSchoolFilter, assignSortBy]);
 
   const filteredWaitlist = useMemo(() => waitlist.filter(w => {
     if (gradeFilter !== '전체' && w.grade !== gradeFilter) return false;
@@ -2357,6 +2509,21 @@ export default function App() {
     showToast('원장 일정이 삭제되었습니다.');
   };
 
+  const todayBirthdayStudents = useMemo(() => {
+    const todayMmdd = getTodayStr().slice(5);
+    return allRosterStudents.filter(stu => parseBirthMonthDay(stu.birthDate) === todayMmdd);
+  }, [allRosterStudents]);
+
+  useEffect(() => {
+    if (!currentUser || loading) return;
+    if (todayBirthdayStudents.length === 0) return;
+    const sessionKey = `${currentUser}_${getTodayStr()}`;
+    if (birthdayPopupShownRef.current !== sessionKey) {
+      birthdayPopupShownRef.current = sessionKey;
+      setShowBirthdayPopup(true);
+    }
+  }, [currentUser, loading, todayBirthdayStudents]);
+
   const directorCalendarData = useMemo(() => {
     const [yStr, mStr] = (dirCalMonth || getCurrentMonthStr()).split('-');
     const year = parseInt(yStr, 10);
@@ -2406,11 +2573,38 @@ export default function App() {
       }
     });
 
+    const monthStr = String(month).padStart(2, '0');
+    const birthdaysByDate = {};
+    const monthBirthdays = [];
+    allRosterStudents.forEach(stu => {
+      const mmdd = parseBirthMonthDay(stu.birthDate);
+      if (!mmdd || !mmdd.startsWith(`${monthStr}-`)) return;
+      const dayNum = parseInt(mmdd.slice(3), 10);
+      if (dayNum > daysInMonth) return;
+      const dateKey = `${year}-${mmdd}`;
+      const bItem = {
+        stu,
+        dateKey,
+        label: formatBirthdayLabel(stu)
+      };
+      monthBirthdays.push(bItem);
+      if (dirCalCategoryFilter === 'all' || dirCalCategoryFilter === 'birthday') {
+        if (!birthdaysByDate[dateKey]) birthdaysByDate[dateKey] = [];
+        birthdaysByDate[dateKey].push(bItem);
+      }
+    });
+    monthBirthdays.sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.stu.studentName.localeCompare(b.stu.studentName, 'ko'));
+
     const cells = [];
     for (let i = 0; i < firstDayIdx; i++) cells.push(null);
     for (let d = 1; d <= daysInMonth; d++) {
       const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      cells.push({ day: d, dateKey, items: byDate[dateKey] || [] });
+      cells.push({
+        day: d,
+        dateKey,
+        items: byDate[dateKey] || [],
+        birthdays: birthdaysByDate[dateKey] || []
+      });
     }
     while (cells.length % 7 !== 0) cells.push(null);
 
@@ -2429,9 +2623,10 @@ export default function App() {
       todayItems,
       monthAllEvents,
       filteredMonthEvents,
+      monthBirthdays,
       categoryCounts
     };
-  }, [dirCalMonth, directorEvents, dirCalCategoryFilter]);
+  }, [dirCalMonth, directorEvents, dirCalCategoryFilter, allRosterStudents]);
 
   const pendingCount = textbookRecords.filter(r => r.paymentStatus === 'pending').length;
   const paidCount = textbookRecords.filter(r => r.paymentStatus === 'paid').length;
@@ -3093,15 +3288,36 @@ export default function App() {
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    onClick={() => setDirCalCategoryFilter(dirCalCategoryFilter === 'birthday' ? 'all' : 'birthday')}
+                    className={`px-2.5 py-1 rounded-full text-xs font-bold border inline-flex items-center gap-1 transition-colors ${
+                      dirCalCategoryFilter === 'birthday'
+                        ? 'bg-pink-600 text-white border-pink-600 shadow-2xs'
+                        : 'bg-pink-50 text-pink-800 border-pink-200 hover:bg-pink-100'
+                    }`}
+                  >
+                    🎂 학생 생일 ({directorCalendarData.monthBirthdays.length})
+                  </button>
                 </div>
                 <span className="text-[11px] text-slate-400">날짜 칸 클릭: 새 일정 추가 · 일정 클릭: 수정/삭제</span>
               </div>
 
-              {directorCalendarData.todayItems.length > 0 && (
+              {(directorCalendarData.todayItems.length > 0 || todayBirthdayStudents.length > 0) && (
                 <div className="px-4 py-2 bg-amber-50/90 border-b border-amber-200 flex items-center gap-2 flex-wrap text-xs print:hidden">
                   <span className="font-extrabold text-amber-900 shrink-0">
                     📌 오늘({directorCalendarData.todayKey.slice(5).replace('-', '/')}) 일정:
                   </span>
+                  {todayBirthdayStudents.map((stu) => (
+                    <button
+                      key={`dcal_today_bday_${stu.key}`}
+                      type="button"
+                      onClick={() => setShowBirthdayPopup(true)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-extrabold bg-pink-100 text-pink-900 border-pink-300 hover:bg-pink-200/80"
+                    >
+                      🎂 {formatBirthdayLabel(stu)}
+                    </button>
+                  ))}
                   {directorCalendarData.todayItems.map((ev) => {
                     const cat = getDirectorCategory(ev.category);
                     return (
@@ -3189,6 +3405,20 @@ export default function App() {
                           </div>
 
                           <div className="space-y-1">
+                            {(cell.birthdays || []).map((b) => (
+                              <button
+                                key={`dcal_bday_${b.stu.key}_${cell.dateKey}`}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  showToast(`🎂 ${b.label}${b.stu.assignedTeacher ? ` · 담당: ${b.stu.assignedTeacher}` : ''}${b.stu.birthDate ? ` (${b.stu.birthDate})` : ''}`);
+                                }}
+                                title={`${b.label}${b.stu.assignedTeacher ? ` · 담당: ${b.stu.assignedTeacher}` : ''}`}
+                                className="w-full text-left px-1.5 py-1 rounded-md text-[11px] font-extrabold border leading-tight transition-all truncate bg-pink-100 text-pink-900 border-pink-300 hover:bg-pink-200/80 shadow-2xs"
+                              >
+                                🎂 {b.label}
+                              </button>
+                            ))}
                             {cell.items.map((ev) => {
                               const cat = getDirectorCategory(ev.category);
                               const isMultiDay = ev.endDate && ev.endDate > ev.startDate;
@@ -5101,47 +5331,54 @@ export default function App() {
                 <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
                   <UserPlus className="w-4 h-4 text-indigo-600" />신규 학생 등록
                 </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                   <input
                     type="text"
                     required
                     placeholder="학생 이름"
                     value={regStudentName}
                     onChange={(e) => setRegStudentName(e.target.value)}
-                    className="sm:col-span-2 px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:border-indigo-600"
+                    className="sm:col-span-2 px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:border-indigo-600"
                   />
                   <input
                     type="text"
                     placeholder="학교 (예: 상동초)"
                     value={regStudentSchool}
                     onChange={(e) => setRegStudentSchool(e.target.value)}
-                    className="sm:col-span-2 px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600"
+                    className="sm:col-span-2 px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600"
                   />
                   <select
                     value={regStudentGrade}
                     onChange={(e) => setRegStudentGrade(e.target.value)}
-                    className="sm:col-span-2 px-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-white font-semibold focus:outline-none focus:border-indigo-600"
+                    className="sm:col-span-1 px-2 py-2 border border-slate-300 rounded-xl text-sm bg-white font-semibold focus:outline-none focus:border-indigo-600"
                   >
                     {grades.filter(g => g !== '전체').map(g => <option key={g} value={g}>{g}</option>)}
                   </select>
                   <select
                     value={regStudentTeacher}
                     onChange={(e) => setRegStudentTeacher(e.target.value)}
-                    className="sm:col-span-2 px-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-white font-semibold focus:outline-none focus:border-indigo-600"
+                    className="sm:col-span-2 px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white font-semibold focus:outline-none focus:border-indigo-600"
                   >
-                    <option value="">담당 선생님 선택</option>
-                    {STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}
+                    <option value="">담당 선생님</option>
+                    {MAKEUP_TEACHER_ORDER.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                   <input
                     type="text"
                     placeholder="반 (예: 월수금3)"
                     value={regStudentClass}
                     onChange={(e) => setRegStudentClass(e.target.value)}
-                    className="sm:col-span-2 px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600"
+                    className="sm:col-span-1 px-2.5 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600"
+                  />
+                  <input
+                    type="text"
+                    placeholder="생년월일 (예: 2015-05-12)"
+                    value={regStudentBirthDate}
+                    onChange={(e) => setRegStudentBirthDate(e.target.value)}
+                    className="sm:col-span-2 px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600"
                   />
                   <button
                     type="submit"
-                    className="sm:col-span-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-3 rounded-xl text-sm shadow-2xs whitespace-nowrap"
+                    className="sm:col-span-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-3 rounded-xl text-sm shadow-2xs whitespace-nowrap"
                   >
                     + 신규 등록
                   </button>
@@ -5151,25 +5388,46 @@ export default function App() {
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
+                <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base flex-wrap">
                   <UserCheck className="w-4 h-4 text-indigo-600" />
                   <span>
                     {isDirector ? `담당 선생님 · 반 배정 · 퇴원생 삭제 (전체 ${allRosterStudents.length}명)` : `전체 학생 명단 (전체 ${allRosterStudents.length}명)`}
                   </span>
-                  {gradeFilter !== '전체' && (
+                  {(gradeFilter !== '전체' || assignSchoolFilter !== '전체' || assignTeacherFilter !== '전체') && (
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-slate-900 text-white">
-                      {gradeFilter} 전체 {allRosterStudents.filter(s => s.grade === gradeFilter).length}명
-                      {assignTeacherFilter !== '전체' ? ` · 현재 표시 ${filteredAssignStudents.length}명` : ''}
+                      현재 표시 {filteredAssignStudents.length}명
                     </span>
                   )}
                 </h2>
-                <span className="text-[11px] text-indigo-600 font-semibold">학생 이름을 클릭하면 교재 내역이 열립니다</span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setAssignSortBy('grade')}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                        assignSortBy === 'grade' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      학년·이름순
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssignSortBy('school')}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                        assignSortBy === 'school' ? 'bg-sky-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      학교별 정렬
+                    </button>
+                  </div>
+                  <span className="text-[11px] text-indigo-600 font-semibold">학생 이름 클릭 시 교재 확인</span>
+                </div>
               </div>
 
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {[
                   { key: '전체', count: allRosterStudents.length },
-                  ...STAFF_LIST.map(t => ({ key: t, count: allRosterStudents.filter(s => s.assignedTeacher === t).length })),
+                  ...MAKEUP_TEACHER_ORDER.map(t => ({ key: t, count: allRosterStudents.filter(s => s.assignedTeacher === t).length })),
                   { key: '미배정', count: allRosterStudents.filter(s => !s.assignedTeacher).length }
                 ].map(tab => (
                   <button
@@ -5185,6 +5443,42 @@ export default function App() {
                     {tab.key} ({tab.count}명)
                   </button>
                 ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100">
+                <span className="text-xs font-bold text-sky-700 flex items-center gap-1 mr-0.5 shrink-0">
+                  <School className="w-3.5 h-3.5" />학교별:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAssignSchoolFilter('전체')}
+                  className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${
+                    assignSchoolFilter === '전체'
+                      ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                      : 'bg-sky-50/70 text-sky-800 border-sky-200 hover:bg-sky-100'
+                  }`}
+                >
+                  전체 ({allRosterStudents.length})
+                </button>
+                {availableSchools.map(sch => {
+                  const active = assignSchoolFilter === sch.name;
+                  return (
+                    <button
+                      key={`assign_sch_${sch.name}`}
+                      type="button"
+                      onClick={() => setAssignSchoolFilter(active ? '전체' : sch.name)}
+                      className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${
+                        active
+                          ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                          : sch.name === '미입력'
+                          ? 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-sky-400 hover:text-sky-700'
+                      }`}
+                    >
+                      {sch.name} ({sch.count})
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="flex flex-col sm:flex-row gap-2">
@@ -5220,16 +5514,22 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="overflow-x-auto pb-2">
+              <div
+                className="grid gap-2.5"
+                style={{ gridTemplateColumns: 'repeat(5, minmax(210px, 1fr))' }}
+              >
               {filteredAssignStudents.map((stu) => {
                 const usingBooksCount = stu.items.filter(i => i.studyStatus !== 'completed').length;
+                const cardTheme = getStaffCardTheme(stu.assignedTeacher);
+                const staffBadgeTheme = getStaffTheme(stu.assignedTeacher);
                 return (
                 <div
                   key={`assign_row_${stu.key}`}
-                  className="bg-white p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between gap-2.5 hover:border-indigo-300 transition-all shadow-2xs"
+                  className={`p-3 rounded-2xl border flex flex-col justify-between gap-2 transition-all shadow-2xs ${cardTheme.card}`}
                 >
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-1.5 pb-1.5 border-b border-slate-100">
+                    <div className={`flex items-center justify-between gap-1.5 pb-1.5 border-b ${cardTheme.divider}`}>
                       <button
                         type="button"
                         onClick={() => setSelectedStudent({ name: stu.studentName, grade: stu.grade })}
@@ -5237,8 +5537,8 @@ export default function App() {
                         className="flex items-center gap-1.5 min-w-0 text-left group cursor-pointer"
                       >
                         <span className="font-extrabold text-slate-900 group-hover:text-indigo-600 group-hover:underline text-base truncate transition-colors">{stu.studentName}</span>
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold shrink-0">{stu.grade}</span>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold shrink-0 inline-flex items-center gap-0.5 border ${usingBooksCount > 0 ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-white/90 text-slate-700 border border-slate-200/80 font-bold shrink-0">{stu.grade}</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold shrink-0 inline-flex items-center gap-0.5 border ${usingBooksCount > 0 ? 'bg-white text-indigo-700 border-indigo-200' : 'bg-white/70 text-slate-400 border-slate-200'}`}>
                           <BookOpen className="w-2.5 h-2.5" />{stu.items.length}
                         </span>
                       </button>
@@ -5247,7 +5547,7 @@ export default function App() {
                           type="button"
                           onClick={() => handleWithdrawStudent(stu.studentName, stu.grade)}
                           title="퇴원(삭제)"
-                          className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 flex items-center gap-0.5 shrink-0 transition-colors"
+                          className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-white/90 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 flex items-center gap-0.5 shrink-0 transition-colors"
                         >
                           <UserMinus className="w-3 h-3" />퇴원
                         </button>
@@ -5267,12 +5567,20 @@ export default function App() {
                             }
                           }}
                           onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
-                          className="w-full px-2 py-1 text-xs font-semibold bg-sky-50/70 text-sky-900 border border-sky-200 rounded-lg focus:bg-white focus:border-indigo-500 focus:outline-none"
+                          className="w-full px-2 py-1 text-xs font-semibold bg-white/90 text-slate-800 border border-slate-200 rounded-lg focus:bg-white focus:border-indigo-500 focus:outline-none"
                         />
                       ) : (
-                        <span className="px-2 py-1 text-xs rounded-lg bg-sky-50 text-sky-800 border border-sky-200 font-semibold truncate">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const sch = (stu.school || '').trim() || '미입력';
+                            setAssignSchoolFilter(assignSchoolFilter === sch ? '전체' : sch);
+                          }}
+                          title="클릭하여 같은 학교 학생만 보기"
+                          className="px-2 py-1 text-xs rounded-lg bg-white/85 hover:bg-sky-100 text-slate-800 border border-slate-200 font-semibold truncate text-left transition-colors"
+                        >
                           {stu.school || '학교 미입력'}
-                        </span>
+                        </button>
                       )}
 
                       {isDirector ? (
@@ -5287,19 +5595,44 @@ export default function App() {
                             }
                           }}
                           onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
-                          className="w-full px-2 py-1 text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg focus:bg-white focus:border-emerald-500 focus:outline-none"
+                          className="w-full px-2 py-1 text-xs font-bold bg-white/90 text-emerald-800 border border-slate-200 rounded-lg focus:bg-white focus:border-emerald-500 focus:outline-none"
                         />
                       ) : (
-                        <span className="px-2 py-1 text-xs rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold truncate">
+                        <span className="px-2 py-1 text-xs rounded-lg bg-white/85 text-emerald-800 border border-slate-200 font-bold truncate">
                           {stu.classTime || '반 미지정'}
                         </span>
+                      )}
+                    </div>
+
+                    <div>
+                      {isDirector ? (
+                        <div className="flex items-center gap-1.5 px-2 py-1 bg-white/90 border border-slate-200 rounded-lg focus-within:bg-white focus-within:border-indigo-500">
+                          <span className="text-[11px] font-bold text-slate-400 shrink-0">🎂 생일</span>
+                          <input
+                            type="text"
+                            key={`birth_${stu.key}_${stu.birthDate}`}
+                            defaultValue={stu.birthDate || ''}
+                            placeholder="예: 2015-05-12"
+                            onBlur={(e) => {
+                              if (e.target.value.trim() !== (stu.birthDate || '')) {
+                                handleUpdateStudentBirthDate(stu.studentName, stu.grade, e.target.value);
+                              }
+                            }}
+                            onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+                            className="w-full text-xs font-semibold text-slate-800 bg-transparent focus:outline-none"
+                          />
+                        </div>
+                      ) : (
+                        <div className="px-2 py-1 text-xs rounded-lg bg-white/85 text-slate-700 border border-slate-200 font-semibold truncate">
+                          🎂 {stu.birthDate || '생년월일 미입력'}
+                        </div>
                       )}
                     </div>
                   </div>
 
                   {isDirector ? (
-                    <div className="grid grid-cols-5 gap-1 pt-1 border-t border-slate-100">
-                      {STAFF_LIST.map(staff => {
+                    <div className={`grid grid-cols-5 gap-1 pt-1.5 border-t ${cardTheme.divider}`}>
+                      {MAKEUP_TEACHER_ORDER.map(staff => {
                         const isAssigned = stu.assignedTeacher === staff;
                         return (
                           <button
@@ -5308,8 +5641,8 @@ export default function App() {
                             onClick={() => handleAssignTeacher(stu.studentName, stu.grade, isAssigned ? '' : staff)}
                             className={`py-1 px-0.5 rounded-md text-[11px] font-bold transition-colors truncate ${
                               isAssigned
-                                ? 'bg-indigo-600 text-white shadow-2xs'
-                                : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
+                                ? cardTheme.activeBtn
+                                : 'bg-white/85 text-slate-600 border border-slate-200 hover:bg-white'
                             }`}
                           >
                             {staff.replace('T', '')}
@@ -5318,13 +5651,14 @@ export default function App() {
                       })}
                     </div>
                   ) : (
-                    <div className="text-xs px-2 py-1 rounded-md bg-slate-100 text-slate-700 font-semibold text-center">
+                    <div className={`text-xs px-2 py-1 rounded-md border font-bold text-center ${stu.assignedTeacher ? staffBadgeTheme.badge : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
                       담당: {stu.assignedTeacher || '미배정'}
                     </div>
                   )}
                 </div>
                 );
               })}
+              </div>
             </div>
 
             {isDirector && (
@@ -5333,7 +5667,7 @@ export default function App() {
                   <FileSpreadsheet className="w-4 h-4 text-emerald-600" />엑셀 복사·붙여넣기로 담당 선생님·반·학교 일괄 배정
                 </h3>
                 <p className="text-xs text-slate-500">
-                  엑셀에서 <strong>[학생명 / 학년 / 담당선생님 / 반 / 학교]</strong> 열을 복사해 붙여넣으면 한 번에 반영됩니다.
+                  엑셀에서 <strong>[학생명 / 학년 / 담당선생님 / 반 / 학교 / 생년월일]</strong> 열을 복사해 붙여넣으면 한 번에 반영됩니다. (생년월일은 선택)
                 </p>
                 <textarea
                   rows={4}
@@ -5819,6 +6153,66 @@ export default function App() {
                 정식 학생 명단으로 이동하기
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {showBirthdayPopup && todayBirthdayStudents.length > 0 && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setShowBirthdayPopup(false)}>
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4 border-2 border-pink-200" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-pink-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-pink-100 text-pink-600 flex items-center justify-center text-xl shrink-0">
+                  🎂
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900">오늘의 생일 학생 안내</h3>
+                  <p className="text-xs text-pink-600 font-bold">
+                    {getTodayStr().slice(5).replace('-', '월 ')}일 · 총 {todayBirthdayStudents.length}명
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setShowBirthdayPopup(false)} className="p-1 text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 max-h-[55vh] overflow-y-auto">
+              {todayBirthdayStudents.map((stu) => {
+                const sg = formatStudentSchoolGrade(stu.school, stu.grade);
+                const tTheme = getStaffTheme(stu.assignedTeacher);
+                return (
+                  <div key={`bday_pop_${stu.key}`} className="p-3.5 rounded-xl bg-pink-50/80 border border-pink-200 space-y-1.5">
+                    <div className="text-sm font-extrabold text-slate-900">
+                      🎉 <span className="text-pink-700">{stu.studentName}{sg ? `(${sg})` : ''}</span> 학생의 생일입니다!
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                      {stu.assignedTeacher && (
+                        <span className={`px-2 py-0.5 rounded-md border font-bold ${tTheme.badge}`}>
+                          담당: {stu.assignedTeacher}
+                        </span>
+                      )}
+                      {stu.classTime && (
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-bold">
+                          {stu.classTime}
+                        </span>
+                      )}
+                      {stu.birthDate && (
+                        <span className="text-slate-500 font-semibold">({stu.birthDate})</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowBirthdayPopup(false)}
+              className="w-full py-2.5 bg-pink-600 hover:bg-pink-700 text-white rounded-xl text-sm font-bold shadow-2xs"
+            >
+              확인
+            </button>
           </div>
         </div>
       )}
