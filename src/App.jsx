@@ -83,6 +83,8 @@ const DIRECTOR_EVENT_CATEGORIES = [
 const getDirectorCategory = (key) =>
   DIRECTOR_EVENT_CATEGORIES.find(c => c.key === key) || DIRECTOR_EVENT_CATEGORIES[4];
 
+const ACADEMY_PUBLIC_CATEGORIES = DIRECTOR_EVENT_CATEGORIES.filter(c => c.key !== 'level_consult');
+
 const FIXED_KR_HOLIDAYS = {
   '01-01': '신정',
   '03-01': '삼일절',
@@ -661,6 +663,9 @@ export default function App() {
   const [directorEvents, setDirectorEvents] = useState([]);
   const [dirCalMonth, setDirCalMonth] = useState(getCurrentMonthStr());
   const [dirCalCategoryFilter, setDirCalCategoryFilter] = useState('all');
+  const [acadCalMonth, setAcadCalMonth] = useState(getCurrentMonthStr());
+  const [acadCalCategoryFilter, setAcadCalCategoryFilter] = useState('all');
+  const [selectedPublicEvent, setSelectedPublicEvent] = useState(null);
   const [showBirthdayPopup, setShowBirthdayPopup] = useState(false);
   const birthdayPopupShownRef = useRef('');
   const [showDirEventModal, setShowDirEventModal] = useState(false);
@@ -853,18 +858,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isDirector) {
+    if (!currentUser) {
       setDirectorEvents([]);
       return;
     }
     const unsubDirCal = onSnapshot(collection(db, DIRECTOR_CALENDAR_COLLECTION), (snapshot) => {
       const list = [];
-      snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (!isDirector && data.category === 'level_consult') return;
+        list.push({ id: docSnap.id, ...data });
+      });
       list.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || '') || (a.timeText || '').localeCompare(b.timeText || '') || (a.createdAt || 0) - (b.createdAt || 0));
       setDirectorEvents(list);
     }, () => {});
     return () => unsubDirCal();
-  }, [isDirector]);
+  }, [currentUser, isDirector]);
 
   useEffect(() => {
     if (activeTab === 'notices' && !loading && currentUser) {
@@ -2441,6 +2450,12 @@ export default function App() {
     setDirCalMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
 
+  const shiftAcadCalMonth = (delta) => {
+    const [yStr, mStr] = (acadCalMonth || getCurrentMonthStr()).split('-');
+    const d = new Date(parseInt(yStr, 10), parseInt(mStr, 10) - 1 + delta, 1);
+    setAcadCalMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  };
+
   const openNewDirEventModal = (dateStr) => {
     if (!isDirector) return;
     const baseDate = dateStr || getTodayStr();
@@ -2627,6 +2642,108 @@ export default function App() {
       categoryCounts
     };
   }, [dirCalMonth, directorEvents, dirCalCategoryFilter, allRosterStudents]);
+
+  const academyCalendarData = useMemo(() => {
+    const [yStr, mStr] = (acadCalMonth || getCurrentMonthStr()).split('-');
+    const year = parseInt(yStr, 10);
+    const month = parseInt(mStr, 10);
+    const firstDayIdx = new Date(year, month - 1, 1).getDay();
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const monthStartKey = `${year}-${String(month).padStart(2, '0')}-01`;
+    const monthEndKey = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+
+    const publicEvents = directorEvents.filter(ev => getDirectorCategory(ev.category).key !== 'level_consult');
+
+    const categoryCounts = {};
+    ACADEMY_PUBLIC_CATEGORIES.forEach(c => { categoryCounts[c.key] = 0; });
+
+    const monthAllEvents = publicEvents.filter(ev => {
+      const s = ev.startDate || '';
+      const e = ev.endDate || s;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+      return e >= monthStartKey && s <= monthEndKey;
+    });
+
+    monthAllEvents.forEach(ev => {
+      const catKey = getDirectorCategory(ev.category).key;
+      categoryCounts[catKey] = (categoryCounts[catKey] || 0) + 1;
+    });
+
+    const filteredMonthEvents = monthAllEvents.filter(ev =>
+      acadCalCategoryFilter === 'all' || getDirectorCategory(ev.category).key === acadCalCategoryFilter
+    );
+
+    const byDate = {};
+    filteredMonthEvents.forEach(ev => {
+      const s = ev.startDate;
+      const e = (ev.endDate && ev.endDate >= s) ? ev.endDate : s;
+      const clampedStart = s < monthStartKey ? monthStartKey : s;
+      const clampedEnd = e > monthEndKey ? monthEndKey : e;
+      const startParts = clampedStart.split('-').map(Number);
+      const endParts = clampedEnd.split('-').map(Number);
+      const cur = new Date(startParts[0], startParts[1] - 1, startParts[2]);
+      const last = new Date(endParts[0], endParts[1] - 1, endParts[2]);
+
+      let guard = 0;
+      while (cur <= last && guard < 62) {
+        const key = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+        if (!byDate[key]) byDate[key] = [];
+        byDate[key].push(ev);
+        cur.setDate(cur.getDate() + 1);
+        guard++;
+      }
+    });
+
+    const monthStr = String(month).padStart(2, '0');
+    const birthdaysByDate = {};
+    const monthBirthdays = [];
+    allRosterStudents.forEach(stu => {
+      const mmdd = parseBirthMonthDay(stu.birthDate);
+      if (!mmdd || !mmdd.startsWith(`${monthStr}-`)) return;
+      const dayNum = parseInt(mmdd.slice(3), 10);
+      if (dayNum > daysInMonth) return;
+      const dateKey = `${year}-${mmdd}`;
+      const bItem = { stu, dateKey, label: formatBirthdayLabel(stu) };
+      monthBirthdays.push(bItem);
+      if (acadCalCategoryFilter === 'all' || acadCalCategoryFilter === 'birthday') {
+        if (!birthdaysByDate[dateKey]) birthdaysByDate[dateKey] = [];
+        birthdaysByDate[dateKey].push(bItem);
+      }
+    });
+    monthBirthdays.sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.stu.studentName.localeCompare(b.stu.studentName, 'ko'));
+
+    const cells = [];
+    for (let i = 0; i < firstDayIdx; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells.push({
+        day: d,
+        dateKey,
+        items: byDate[dateKey] || [],
+        birthdays: birthdaysByDate[dateKey] || []
+      });
+    }
+    while (cells.length % 7 !== 0) cells.push(null);
+
+    const todayKey = getTodayStr();
+    const todayItems = publicEvents.filter(ev => {
+      const s = ev.startDate || '';
+      const e = (ev.endDate && ev.endDate >= s) ? ev.endDate : s;
+      return s && todayKey >= s && todayKey <= e;
+    });
+
+    return {
+      year,
+      month,
+      cells,
+      todayKey,
+      todayItems,
+      monthAllEvents,
+      filteredMonthEvents,
+      monthBirthdays,
+      categoryCounts
+    };
+  }, [acadCalMonth, directorEvents, acadCalCategoryFilter, allRosterStudents]);
 
   const pendingCount = textbookRecords.filter(r => r.paymentStatus === 'pending').length;
   const paidCount = textbookRecords.filter(r => r.paymentStatus === 'paid').length;
@@ -2868,6 +2985,9 @@ export default function App() {
               <Lock className="w-3.5 h-3.5" />원장 달력
             </button>
           )}
+          <button onClick={() => setActiveTab('academy_cal')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'academy_cal' ? 'border-sky-600 text-sky-700' : 'border-transparent text-slate-500'}`}>
+            <Calendar className="w-4 h-4" />학원 달력
+          </button>
           <button onClick={() => setActiveTab('timetable')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'timetable' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'}`}>
             <CalendarDays className="w-4 h-4" />시간표
           </button>
@@ -3508,6 +3628,296 @@ export default function App() {
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'academy_cal' && (
+          <div className="space-y-5">
+            <div className="bg-white rounded-2xl border border-sky-200 shadow-2xs overflow-hidden">
+              <div className="px-4 py-3.5 bg-sky-50/80 border-b border-sky-200/80 flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Calendar className="w-5 h-5 text-sky-600" />
+                  <span className="font-extrabold text-slate-900 text-base sm:text-lg">
+                    {academyCalendarData.year}년 {academyCalendarData.month}월 학원 달력
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => shiftAcadCalMonth(-1)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700"
+                    >
+                      ◀ 이전달
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAcadCalMonth(getCurrentMonthStr())}
+                      className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+                    >
+                      오늘
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => shiftAcadCalMonth(1)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700"
+                    >
+                      다음달 ▶
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" />인쇄
+                  </button>
+                  {isDirector && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('director_cal')}
+                      className="px-3 py-1.5 bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 rounded-xl text-xs font-bold flex items-center gap-1"
+                    >
+                      <Lock className="w-3 h-3" />원장 달력에서 관리
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-4 py-2.5 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setAcadCalCategoryFilter('all')}
+                    className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${
+                      acadCalCategoryFilter === 'all'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                    }`}
+                  >
+                    전체 ({academyCalendarData.monthAllEvents.length})
+                  </button>
+                  {ACADEMY_PUBLIC_CATEGORIES.map((cat) => {
+                    const active = acadCalCategoryFilter === cat.key;
+                    const cnt = academyCalendarData.categoryCounts[cat.key] || 0;
+                    return (
+                      <button
+                        key={`acal_f_${cat.key}`}
+                        type="button"
+                        onClick={() => setAcadCalCategoryFilter(active ? 'all' : cat.key)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold border inline-flex items-center gap-1.5 transition-colors ${
+                          active ? cat.activeBtn : cat.idleBtn
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${active ? 'bg-white' : cat.dot}`}></span>
+                        {cat.label} ({cnt})
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setAcadCalCategoryFilter(acadCalCategoryFilter === 'birthday' ? 'all' : 'birthday')}
+                    className={`px-2.5 py-1 rounded-full text-xs font-bold border inline-flex items-center gap-1 transition-colors ${
+                      acadCalCategoryFilter === 'birthday'
+                        ? 'bg-pink-600 text-white border-pink-600 shadow-2xs'
+                        : 'bg-pink-50 text-pink-800 border-pink-200 hover:bg-pink-100'
+                    }`}
+                  >
+                    🎂 학생 생일 ({academyCalendarData.monthBirthdays.length})
+                  </button>
+                </div>
+                <span className="text-[11px] text-slate-400">일정을 클릭하면 상세 내용을 확인할 수 있습니다</span>
+              </div>
+
+              {(academyCalendarData.todayItems.length > 0 || todayBirthdayStudents.length > 0) && (
+                <div className="px-4 py-2 bg-amber-50/90 border-b border-amber-200 flex items-center gap-2 flex-wrap text-xs print:hidden">
+                  <span className="font-extrabold text-amber-900 shrink-0">
+                    📌 오늘({academyCalendarData.todayKey.slice(5).replace('-', '/')}) 학원 일정:
+                  </span>
+                  {todayBirthdayStudents.map((stu) => (
+                    <button
+                      key={`acal_today_bday_${stu.key}`}
+                      type="button"
+                      onClick={() => setShowBirthdayPopup(true)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-extrabold bg-pink-100 text-pink-900 border-pink-300 hover:bg-pink-200/80"
+                    >
+                      🎂 {formatBirthdayLabel(stu)}
+                    </button>
+                  ))}
+                  {academyCalendarData.todayItems.map((ev) => {
+                    const cat = getDirectorCategory(ev.category);
+                    return (
+                      <button
+                        key={`acal_today_${ev.id}`}
+                        type="button"
+                        onClick={() => isDirector ? openEditDirEventModal(ev) : setSelectedPublicEvent(ev)}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold hover:opacity-85 ${cat.badge}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${cat.dot}`}></span>
+                        {ev.timeText ? `${ev.timeText} ` : ''}{ev.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="overflow-x-auto">
+                <div className="min-w-[760px]">
+                  <div className="hidden print:flex items-center justify-between px-4 py-3 border-b border-slate-300">
+                    <h2 className="text-xl font-black text-slate-900">
+                      {academyCalendarData.year}년 {academyCalendarData.month}월 학원 달력
+                    </h2>
+                    <div className="flex items-center gap-2 text-xs">
+                      {ACADEMY_PUBLIC_CATEGORIES.map(c => (
+                        <span key={`apr_${c.key}`} className={`px-2 py-0.5 rounded border font-bold ${c.badge}`}>{c.label}</span>
+                      ))}
+                      <span className="px-2 py-0.5 rounded border font-bold bg-pink-100 text-pink-900 border-pink-300">학생 생일</span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-7 bg-slate-100 border-b border-slate-200 text-center text-xs font-extrabold">
+                    {DAY_KO_NAMES.map((dName, idx) => (
+                      <div
+                        key={`acal_h_${dName}`}
+                        className={`py-2 ${idx === 0 ? 'text-rose-600' : idx === 6 ? 'text-indigo-600' : 'text-slate-700'}`}
+                      >
+                        {dName}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-7 divide-x divide-y divide-slate-200 bg-white">
+                    {academyCalendarData.cells.map((cell, idx) => {
+                      if (!cell) {
+                        return <div key={`acal_empty_${idx}`} className="min-h-[108px] bg-slate-50/60" />;
+                      }
+                      const isToday = cell.dateKey === academyCalendarData.todayKey;
+                      const dow = idx % 7;
+                      const holidayName = getKoreanHoliday(cell.dateKey);
+                      const isRedDay = dow === 0 || Boolean(holidayName);
+                      return (
+                        <div
+                          key={`acal_cell_${cell.dateKey}`}
+                          className={`min-h-[108px] p-1.5 flex flex-col gap-1 transition-colors ${
+                            isToday
+                              ? 'bg-amber-50/75 ring-2 ring-inset ring-amber-400'
+                              : holidayName
+                              ? 'bg-rose-50/45'
+                              : 'hover:bg-slate-50/60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 px-0.5">
+                            <div className="flex items-center gap-1 min-w-0">
+                              <span
+                                className={`text-xs font-extrabold shrink-0 ${
+                                  isToday
+                                    ? 'px-1.5 py-0.5 rounded-full bg-amber-500 text-white'
+                                    : isRedDay
+                                    ? 'text-rose-600'
+                                    : dow === 6
+                                    ? 'text-indigo-600'
+                                    : 'text-slate-700'
+                                }`}
+                              >
+                                {cell.day}
+                              </span>
+                              {holidayName && (
+                                <span className="text-[10px] font-extrabold text-rose-600 truncate" title={holidayName}>
+                                  {holidayName}
+                                </span>
+                              )}
+                            </div>
+                            {isToday && (
+                              <span className="text-[10px] font-extrabold text-amber-800 shrink-0">TODAY</span>
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            {(cell.birthdays || []).map((b) => (
+                              <button
+                                key={`acal_bday_${b.stu.key}_${cell.dateKey}`}
+                                type="button"
+                                onClick={() => showToast(`🎂 ${b.label}${b.stu.assignedTeacher ? ` · 담당: ${b.stu.assignedTeacher}` : ''}`)}
+                                title={`${b.label}${b.stu.assignedTeacher ? ` · 담당: ${b.stu.assignedTeacher}` : ''}`}
+                                className="w-full text-left px-1.5 py-1 rounded-md text-[11px] font-extrabold border leading-tight transition-all truncate bg-pink-100 text-pink-900 border-pink-300 hover:bg-pink-200/80 shadow-2xs"
+                              >
+                                🎂 {b.label}
+                              </button>
+                            ))}
+                            {cell.items.map((ev) => {
+                              const cat = getDirectorCategory(ev.category);
+                              const isMultiDay = ev.endDate && ev.endDate > ev.startDate;
+                              return (
+                                <button
+                                  key={`acal_ev_${ev.id}_${cell.dateKey}`}
+                                  type="button"
+                                  onClick={() => isDirector ? openEditDirEventModal(ev) : setSelectedPublicEvent(ev)}
+                                  title={`[${cat.label}] ${ev.title}${ev.timeText ? ` (${ev.timeText})` : ''}${isMultiDay ? ` · ${ev.startDate.slice(5)}~${ev.endDate.slice(5)}` : ''}${ev.memo ? `\n${ev.memo}` : ''}`}
+                                  className={`w-full text-left px-1.5 py-1 rounded-md text-[11px] font-bold border leading-tight transition-all truncate hover:opacity-85 shadow-2xs ${cat.badge}`}
+                                >
+                                  <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle ${cat.dot}`}></span>
+                                  {ev.timeText && <span className="opacity-85 mr-1">{ev.timeText}</span>}
+                                  <span className="font-extrabold">{ev.title}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 space-y-3 print:hidden">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-sky-600" />
+                  {academyCalendarData.month}월 학원 주요 일정 ({academyCalendarData.filteredMonthEvents.length}건)
+                </h3>
+                <span className="text-[11px] text-slate-400">원장 달력에 등록된 공유 일정이 자동 표시됩니다</span>
+              </div>
+
+              {academyCalendarData.filteredMonthEvents.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                  이번 달 등록된 학원 일정이 없습니다.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {academyCalendarData.filteredMonthEvents.map((ev) => {
+                    const cat = getDirectorCategory(ev.category);
+                    const isMultiDay = ev.endDate && ev.endDate > ev.startDate;
+                    const dateLabel = isMultiDay
+                      ? `${ev.startDate.slice(5)} ~ ${ev.endDate.slice(5)}`
+                      : ev.startDate.slice(5);
+                    return (
+                      <div
+                        key={`acal_list_${ev.id}`}
+                        onClick={() => isDirector ? openEditDirEventModal(ev) : setSelectedPublicEvent(ev)}
+                        className="p-3 rounded-xl border border-slate-200 hover:border-sky-300 bg-slate-50/50 hover:bg-sky-50/30 cursor-pointer transition-all space-y-1"
+                      >
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-extrabold text-slate-700 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                            {dateLabel}
+                          </span>
+                          <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border ${cat.badge}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${cat.dot}`}></span>
+                            {cat.label}
+                          </span>
+                          {ev.timeText && (
+                            <span className="text-xs font-bold text-indigo-700">{ev.timeText}</span>
+                          )}
+                          <span className="font-extrabold text-sm text-slate-900">{ev.title}</span>
+                        </div>
+                        {ev.memo && (
+                          <p className="text-xs text-slate-600 whitespace-pre-wrap pl-1">{ev.memo}</p>
+                        )}
                       </div>
                     );
                   })}
@@ -6153,6 +6563,60 @@ export default function App() {
                 정식 학생 명단으로 이동하기
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {selectedPublicEvent && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setSelectedPublicEvent(null)}>
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            {(() => {
+              const cat = getDirectorCategory(selectedPublicEvent.category);
+              const isMultiDay = selectedPublicEvent.endDate && selectedPublicEvent.endDate > selectedPublicEvent.startDate;
+              return (
+                <>
+                  <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+                    <div className="space-y-1">
+                      <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border ${cat.badge}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${cat.dot}`}></span>
+                        {cat.label}
+                      </span>
+                      <h3 className="font-extrabold text-base text-slate-900">{selectedPublicEvent.title}</h3>
+                    </div>
+                    <button type="button" onClick={() => setSelectedPublicEvent(null)} className="p-1 text-slate-400 hover:text-slate-700">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                  <div className="space-y-2 text-xs text-slate-700">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-sky-600 shrink-0" />
+                      <span className="font-bold">
+                        {isMultiDay
+                          ? `${selectedPublicEvent.startDate} ~ ${selectedPublicEvent.endDate}`
+                          : selectedPublicEvent.startDate}
+                      </span>
+                      {selectedPublicEvent.timeText && (
+                        <span className="font-bold text-indigo-700">· {selectedPublicEvent.timeText}</span>
+                      )}
+                    </div>
+                    {selectedPublicEvent.memo ? (
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 whitespace-pre-wrap leading-relaxed text-slate-700">
+                        {selectedPublicEvent.memo}
+                      </div>
+                    ) : (
+                      <div className="text-slate-400">추가 메모가 없습니다.</div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPublicEvent(null)}
+                    className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold"
+                  >
+                    닫기
+                  </button>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
