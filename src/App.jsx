@@ -83,6 +83,80 @@ const DIRECTOR_EVENT_CATEGORIES = [
 const getDirectorCategory = (key) =>
   DIRECTOR_EVENT_CATEGORIES.find(c => c.key === key) || DIRECTOR_EVENT_CATEGORIES[4];
 
+const FIXED_KR_HOLIDAYS = {
+  '01-01': '신정',
+  '03-01': '삼일절',
+  '05-05': '어린이날',
+  '06-06': '현충일',
+  '07-17': '제헌절',
+  '08-15': '광복절',
+  '10-03': '개천절',
+  '10-09': '한글날',
+  '12-25': '크리스마스'
+};
+
+const KR_HOLIDAYS_BY_DATE = {
+  // 2025
+  '2025-01-27': '임시공휴일',
+  '2025-01-28': '설날 연휴',
+  '2025-01-29': '설날',
+  '2025-01-30': '설날 연휴',
+  '2025-03-03': '대체공휴일',
+  '2025-05-05': '어린이날·부처님오신날',
+  '2025-05-06': '대체공휴일',
+  '2025-06-03': '대통령선거일',
+  '2025-10-05': '추석 연휴',
+  '2025-10-06': '추석',
+  '2025-10-07': '추석 연휴',
+  '2025-10-08': '대체공휴일',
+  // 2026
+  '2026-02-16': '설날 연휴',
+  '2026-02-17': '설날',
+  '2026-02-18': '설날 연휴',
+  '2026-03-02': '대체공휴일',
+  '2026-05-24': '부처님오신날',
+  '2026-05-25': '대체공휴일',
+  '2026-06-03': '지방선거일',
+  '2026-08-17': '대체공휴일',
+  '2026-09-24': '추석 연휴',
+  '2026-09-25': '추석',
+  '2026-09-26': '추석 연휴',
+  '2026-10-05': '대체공휴일',
+  // 2027
+  '2027-02-06': '설날 연휴',
+  '2027-02-07': '설날',
+  '2027-02-08': '설날 연휴',
+  '2027-02-09': '대체공휴일',
+  '2027-05-13': '부처님오신날',
+  '2027-07-19': '대체공휴일',
+  '2027-08-16': '대체공휴일',
+  '2027-09-14': '추석 연휴',
+  '2027-09-15': '추석',
+  '2027-09-16': '추석 연휴',
+  '2027-10-04': '대체공휴일',
+  '2027-10-11': '대체공휴일',
+  '2027-12-27': '대체공휴일',
+  // 2028
+  '2028-01-26': '설날 연휴',
+  '2028-01-27': '설날',
+  '2028-01-28': '설날 연휴',
+  '2028-04-12': '국회의원선거일',
+  '2028-05-02': '부처님오신날',
+  '2028-10-02': '추석 연휴',
+  '2028-10-03': '추석·개천절',
+  '2028-10-04': '추석 연휴',
+  '2028-10-05': '대체공휴일'
+};
+
+const getKoreanHoliday = (dateKey) => {
+  if (!dateKey || dateKey.length < 10) return '';
+  if (KR_HOLIDAYS_BY_DATE[dateKey]) return KR_HOLIDAYS_BY_DATE[dateKey];
+  const year = parseInt(dateKey.slice(0, 4), 10);
+  const mmdd = dateKey.slice(5);
+  if (mmdd === '07-17' && year < 2026) return '';
+  return FIXED_KR_HOLIDAYS[mmdd] || '';
+};
+
 const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
 const MAKEUP_TEACHER_ORDER = ['원장', '문세영T', '최유민T', '박수민T', '임옥선T'];
 
@@ -3074,29 +3148,42 @@ export default function App() {
                       }
                       const isToday = cell.dateKey === directorCalendarData.todayKey;
                       const dow = idx % 7;
+                      const holidayName = getKoreanHoliday(cell.dateKey);
+                      const isRedDay = dow === 0 || Boolean(holidayName);
                       return (
                         <div
                           key={`dcal_cell_${cell.dateKey}`}
                           onClick={() => openNewDirEventModal(cell.dateKey)}
                           className={`min-h-[108px] p-1.5 flex flex-col gap-1 cursor-pointer group transition-colors ${
-                            isToday ? 'bg-amber-50/75 ring-2 ring-inset ring-amber-400' : 'hover:bg-violet-50/35'
+                            isToday
+                              ? 'bg-amber-50/75 ring-2 ring-inset ring-amber-400'
+                              : holidayName
+                              ? 'bg-rose-50/45 hover:bg-rose-50/80'
+                              : 'hover:bg-violet-50/35'
                           }`}
                         >
-                          <div className="flex items-center justify-between px-0.5">
-                            <span
-                              className={`text-xs font-extrabold ${
-                                isToday
-                                  ? 'px-1.5 py-0.5 rounded-full bg-amber-500 text-white'
-                                  : dow === 0
-                                  ? 'text-rose-600'
-                                  : dow === 6
-                                  ? 'text-indigo-600'
-                                  : 'text-slate-700'
-                              }`}
-                            >
-                              {cell.day}
-                            </span>
-                            <span className="text-[10px] font-bold text-violet-500 opacity-0 group-hover:opacity-100 transition-opacity print:hidden">
+                          <div className="flex items-center justify-between gap-1 px-0.5">
+                            <div className="flex items-center gap-1 min-w-0">
+                              <span
+                                className={`text-xs font-extrabold shrink-0 ${
+                                  isToday
+                                    ? 'px-1.5 py-0.5 rounded-full bg-amber-500 text-white'
+                                    : isRedDay
+                                    ? 'text-rose-600'
+                                    : dow === 6
+                                    ? 'text-indigo-600'
+                                    : 'text-slate-700'
+                                }`}
+                              >
+                                {cell.day}
+                              </span>
+                              {holidayName && (
+                                <span className="text-[10px] font-extrabold text-rose-600 truncate" title={holidayName}>
+                                  {holidayName}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] font-bold text-violet-500 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 print:hidden">
                               + 추가
                             </span>
                           </div>
@@ -3438,29 +3525,42 @@ export default function App() {
                           }
                           const isToday = cell.dateKey === makeupCalendarData.todayKey;
                           const dow = idx % 7;
+                          const holidayName = getKoreanHoliday(cell.dateKey);
+                          const isRedDay = dow === 0 || Boolean(holidayName);
                           return (
                             <div
                               key={cell.dateKey}
                               className={`min-h-[96px] p-1.5 flex flex-col gap-1 transition-colors ${
-                                isToday ? 'bg-amber-50/90 ring-2 ring-inset ring-amber-400' : 'hover:bg-slate-50/70'
+                                isToday
+                                  ? 'bg-amber-50/90 ring-2 ring-inset ring-amber-400'
+                                  : holidayName
+                                  ? 'bg-rose-50/45 hover:bg-rose-50/75'
+                                  : 'hover:bg-slate-50/70'
                               }`}
                             >
-                              <div className="flex items-center justify-between px-0.5">
-                                <span
-                                  className={`text-xs font-extrabold ${
-                                    isToday
-                                      ? 'px-1.5 py-0.5 rounded-full bg-amber-500 text-white'
-                                      : dow === 0
-                                      ? 'text-rose-600'
-                                      : dow === 6
-                                      ? 'text-indigo-600'
-                                      : 'text-slate-700'
-                                  }`}
-                                >
-                                  {cell.day}
-                                </span>
+                              <div className="flex items-center justify-between gap-1 px-0.5">
+                                <div className="flex items-center gap-1 min-w-0">
+                                  <span
+                                    className={`text-xs font-extrabold shrink-0 ${
+                                      isToday
+                                        ? 'px-1.5 py-0.5 rounded-full bg-amber-500 text-white'
+                                        : isRedDay
+                                        ? 'text-rose-600'
+                                        : dow === 6
+                                        ? 'text-indigo-600'
+                                        : 'text-slate-700'
+                                    }`}
+                                  >
+                                    {cell.day}
+                                  </span>
+                                  {holidayName && (
+                                    <span className="text-[10px] font-extrabold text-rose-600 truncate" title={holidayName}>
+                                      {holidayName}
+                                    </span>
+                                  )}
+                                </div>
                                 {isToday && (
-                                  <span className="text-[10px] font-extrabold text-amber-800">TODAY</span>
+                                  <span className="text-[10px] font-extrabold text-amber-800 shrink-0">TODAY</span>
                                 )}
                               </div>
 
