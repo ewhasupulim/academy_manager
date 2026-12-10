@@ -34,7 +34,54 @@ const STAFF_CHAT_COLLECTION = 'academy_staff_chat_v1';
 const MAKEUPS_COLLECTION = 'academy_makeups_v1';
 const TIMETABLE_COLLECTION = 'academy_timetables_v1';
 const WAITLIST_COLLECTION = 'academy_waitlist_v1';
+const DIRECTOR_CALENDAR_COLLECTION = 'academy_director_calendar_v1';
 const SETTINGS_DOC = doc(db, 'academy_settings', 'auth_v1');
+
+const DIRECTOR_EVENT_CATEGORIES = [
+  {
+    key: 'level_consult',
+    label: '레벨테스트 및 상담',
+    dot: 'bg-violet-500',
+    badge: 'bg-violet-100 text-violet-900 border-violet-300',
+    activeBtn: 'bg-violet-600 text-white border-violet-600 shadow-2xs',
+    idleBtn: 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'
+  },
+  {
+    key: 'class_start',
+    label: '수업 시작',
+    dot: 'bg-emerald-500',
+    badge: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    activeBtn: 'bg-emerald-600 text-white border-emerald-600 shadow-2xs',
+    idleBtn: 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+  },
+  {
+    key: 'academy',
+    label: '학원일정',
+    dot: 'bg-sky-500',
+    badge: 'bg-sky-100 text-sky-900 border-sky-300',
+    activeBtn: 'bg-sky-600 text-white border-sky-600 shadow-2xs',
+    idleBtn: 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
+  },
+  {
+    key: 'exam',
+    label: '시험기간',
+    dot: 'bg-rose-500',
+    badge: 'bg-rose-100 text-rose-900 border-rose-300',
+    activeBtn: 'bg-rose-600 text-white border-rose-600 shadow-2xs',
+    idleBtn: 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+  },
+  {
+    key: 'etc',
+    label: '기타',
+    dot: 'bg-amber-500',
+    badge: 'bg-amber-100 text-amber-900 border-amber-300',
+    activeBtn: 'bg-amber-500 text-white border-amber-500 shadow-2xs',
+    idleBtn: 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+  }
+];
+
+const getDirectorCategory = (key) =>
+  DIRECTOR_EVENT_CATEGORIES.find(c => c.key === key) || DIRECTOR_EVENT_CATEGORIES[4];
 
 const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
 const MAKEUP_TEACHER_ORDER = ['원장', '문세영T', '최유민T', '박수민T', '임옥선T'];
@@ -450,6 +497,18 @@ export default function App() {
   const [makeupCalMonth, setMakeupCalMonth] = useState(getCurrentMonthStr());
   const [showMakeupCalendar, setShowMakeupCalendar] = useState(true);
 
+  const [directorEvents, setDirectorEvents] = useState([]);
+  const [dirCalMonth, setDirCalMonth] = useState(getCurrentMonthStr());
+  const [dirCalCategoryFilter, setDirCalCategoryFilter] = useState('all');
+  const [showDirEventModal, setShowDirEventModal] = useState(false);
+  const [editingDirEventId, setEditingDirEventId] = useState(null);
+  const [dirEventTitle, setDirEventTitle] = useState('');
+  const [dirEventCategory, setDirEventCategory] = useState('level_consult');
+  const [dirEventStartDate, setDirEventStartDate] = useState(getTodayStr());
+  const [dirEventEndDate, setDirEventEndDate] = useState(getTodayStr());
+  const [dirEventTime, setDirEventTime] = useState('');
+  const [dirEventMemo, setDirEventMemo] = useState('');
+
   const [newStudentName, setNewStudentName] = useState('');
   const [newGrade, setNewGrade] = useState('초5');
   const [newBookTitle, setNewBookTitle] = useState('');
@@ -626,6 +685,20 @@ export default function App() {
       unsubWaitlist();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isDirector) {
+      setDirectorEvents([]);
+      return;
+    }
+    const unsubDirCal = onSnapshot(collection(db, DIRECTOR_CALENDAR_COLLECTION), (snapshot) => {
+      const list = [];
+      snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
+      list.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || '') || (a.timeText || '').localeCompare(b.timeText || '') || (a.createdAt || 0) - (b.createdAt || 0));
+      setDirectorEvents(list);
+    }, () => {});
+    return () => unsubDirCal();
+  }, [isDirector]);
 
   useEffect(() => {
     if (activeTab === 'notices' && !loading && currentUser) {
@@ -2136,6 +2209,156 @@ export default function App() {
     setMakeupCalMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
 
+  const shiftDirCalMonth = (delta) => {
+    const [yStr, mStr] = (dirCalMonth || getCurrentMonthStr()).split('-');
+    const d = new Date(parseInt(yStr, 10), parseInt(mStr, 10) - 1 + delta, 1);
+    setDirCalMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  };
+
+  const openNewDirEventModal = (dateStr) => {
+    if (!isDirector) return;
+    const baseDate = dateStr || getTodayStr();
+    setEditingDirEventId(null);
+    setDirEventTitle('');
+    setDirEventCategory(dirCalCategoryFilter !== 'all' ? dirCalCategoryFilter : 'level_consult');
+    setDirEventStartDate(baseDate);
+    setDirEventEndDate(baseDate);
+    setDirEventTime('');
+    setDirEventMemo('');
+    setShowDirEventModal(true);
+  };
+
+  const openEditDirEventModal = (ev) => {
+    if (!isDirector) return;
+    setEditingDirEventId(ev.id);
+    setDirEventTitle(ev.title || '');
+    setDirEventCategory(ev.category || 'etc');
+    setDirEventStartDate(ev.startDate || getTodayStr());
+    setDirEventEndDate(ev.endDate || ev.startDate || getTodayStr());
+    setDirEventTime(ev.timeText || '');
+    setDirEventMemo(ev.memo || '');
+    setShowDirEventModal(true);
+  };
+
+  const handleSaveDirEvent = async (e) => {
+    e.preventDefault();
+    if (!isDirector) return;
+    const cleanTitle = dirEventTitle.trim();
+    if (!cleanTitle) { alert('일정 제목을 입력해 주세요.'); return; }
+    const start = (dirEventStartDate || getTodayStr()).trim();
+    const rawEnd = (dirEventEndDate || start).trim();
+    const end = rawEnd >= start ? rawEnd : start;
+    const payload = {
+      title: cleanTitle,
+      category: dirEventCategory || 'etc',
+      startDate: start,
+      endDate: end,
+      timeText: dirEventTime.trim(),
+      memo: dirEventMemo.trim(),
+      updatedAt: Date.now()
+    };
+
+    if (editingDirEventId) {
+      await updateDoc(doc(db, DIRECTOR_CALENDAR_COLLECTION, editingDirEventId), payload);
+      showToast('원장 일정이 수정되었습니다.');
+    } else {
+      await setDoc(doc(db, DIRECTOR_CALENDAR_COLLECTION, `dcal_${Date.now()}`), {
+        ...payload,
+        createdAt: Date.now()
+      });
+      showToast('원장 일정이 등록되었습니다.');
+    }
+    setShowDirEventModal(false);
+    setEditingDirEventId(null);
+  };
+
+  const handleDeleteDirEvent = async (id) => {
+    if (!isDirector) return;
+    if (!window.confirm('이 원장 일정을 삭제하시겠습니까?')) return;
+    await deleteDoc(doc(db, DIRECTOR_CALENDAR_COLLECTION, id));
+    if (editingDirEventId === id) {
+      setShowDirEventModal(false);
+      setEditingDirEventId(null);
+    }
+    showToast('원장 일정이 삭제되었습니다.');
+  };
+
+  const directorCalendarData = useMemo(() => {
+    const [yStr, mStr] = (dirCalMonth || getCurrentMonthStr()).split('-');
+    const year = parseInt(yStr, 10);
+    const month = parseInt(mStr, 10);
+    const firstDayIdx = new Date(year, month - 1, 1).getDay();
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const monthStartKey = `${year}-${String(month).padStart(2, '0')}-01`;
+    const monthEndKey = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+
+    const categoryCounts = {};
+    DIRECTOR_EVENT_CATEGORIES.forEach(c => { categoryCounts[c.key] = 0; });
+
+    const monthAllEvents = directorEvents.filter(ev => {
+      const s = ev.startDate || '';
+      const e = ev.endDate || s;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+      return e >= monthStartKey && s <= monthEndKey;
+    });
+
+    monthAllEvents.forEach(ev => {
+      const catKey = getDirectorCategory(ev.category).key;
+      categoryCounts[catKey] = (categoryCounts[catKey] || 0) + 1;
+    });
+
+    const filteredMonthEvents = monthAllEvents.filter(ev =>
+      dirCalCategoryFilter === 'all' || getDirectorCategory(ev.category).key === dirCalCategoryFilter
+    );
+
+    const byDate = {};
+    filteredMonthEvents.forEach(ev => {
+      const s = ev.startDate;
+      const e = (ev.endDate && ev.endDate >= s) ? ev.endDate : s;
+      const clampedStart = s < monthStartKey ? monthStartKey : s;
+      const clampedEnd = e > monthEndKey ? monthEndKey : e;
+      const startParts = clampedStart.split('-').map(Number);
+      const endParts = clampedEnd.split('-').map(Number);
+      const cur = new Date(startParts[0], startParts[1] - 1, startParts[2]);
+      const last = new Date(endParts[0], endParts[1] - 1, endParts[2]);
+
+      let guard = 0;
+      while (cur <= last && guard < 62) {
+        const key = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+        if (!byDate[key]) byDate[key] = [];
+        byDate[key].push(ev);
+        cur.setDate(cur.getDate() + 1);
+        guard++;
+      }
+    });
+
+    const cells = [];
+    for (let i = 0; i < firstDayIdx; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells.push({ day: d, dateKey, items: byDate[dateKey] || [] });
+    }
+    while (cells.length % 7 !== 0) cells.push(null);
+
+    const todayKey = getTodayStr();
+    const todayItems = directorEvents.filter(ev => {
+      const s = ev.startDate || '';
+      const e = (ev.endDate && ev.endDate >= s) ? ev.endDate : s;
+      return s && todayKey >= s && todayKey <= e;
+    });
+
+    return {
+      year,
+      month,
+      cells,
+      todayKey,
+      todayItems,
+      monthAllEvents,
+      filteredMonthEvents,
+      categoryCounts
+    };
+  }, [dirCalMonth, directorEvents, dirCalCategoryFilter]);
+
   const pendingCount = textbookRecords.filter(r => r.paymentStatus === 'pending').length;
   const paidCount = textbookRecords.filter(r => r.paymentStatus === 'paid').length;
   const grades = ['전체', '초2', '초3', '초4', '초5', '초6', '중1', '중2'];
@@ -2371,6 +2594,11 @@ export default function App() {
           <button onClick={() => setActiveTab('notices')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'notices' ? 'border-amber-500 text-amber-700' : 'border-transparent text-slate-500'}`}>
             <Megaphone className="w-4 h-4" />공지·소통방 ({notices.length + visibleStaffChats.length})
           </button>
+          {isDirector && (
+            <button onClick={() => setActiveTab('director_cal')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'director_cal' ? 'border-violet-600 text-violet-700' : 'border-transparent text-slate-500'}`}>
+              <Lock className="w-3.5 h-3.5" />원장 달력
+            </button>
+          )}
           <button onClick={() => setActiveTab('timetable')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'timetable' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'}`}>
             <CalendarDays className="w-4 h-4" />시간표
           </button>
@@ -2703,6 +2931,271 @@ export default function App() {
                   </div>
                 </form>
               </div>
+            </div>
+          </div>
+        )}
+
+        {isDirector && activeTab === 'director_cal' && (
+          <div className="space-y-5">
+            <div className="bg-white rounded-2xl border border-violet-200 shadow-2xs overflow-hidden">
+              <div className="px-4 py-3.5 bg-violet-50/80 border-b border-violet-200/80 flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-600 text-white text-[11px] font-extrabold">
+                    <Lock className="w-3 h-3" />원장 전용
+                  </span>
+                  <span className="font-extrabold text-slate-900 text-base sm:text-lg">
+                    {directorCalendarData.year}년 {directorCalendarData.month}월 원장 일정 달력
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => shiftDirCalMonth(-1)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700"
+                    >
+                      ◀ 이전달
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDirCalMonth(getCurrentMonthStr())}
+                      className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold"
+                    >
+                      오늘
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => shiftDirCalMonth(1)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700"
+                    >
+                      다음달 ▶
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" />인쇄
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openNewDirEventModal(getTodayStr())}
+                    className="px-3.5 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-2xs"
+                  >
+                    <Plus className="w-4 h-4" />일정 추가
+                  </button>
+                </div>
+              </div>
+
+              <div className="px-4 py-2.5 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setDirCalCategoryFilter('all')}
+                    className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${
+                      dirCalCategoryFilter === 'all'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                    }`}
+                  >
+                    전체 ({directorCalendarData.monthAllEvents.length})
+                  </button>
+                  {DIRECTOR_EVENT_CATEGORIES.map((cat) => {
+                    const active = dirCalCategoryFilter === cat.key;
+                    const cnt = directorCalendarData.categoryCounts[cat.key] || 0;
+                    return (
+                      <button
+                        key={`dcal_f_${cat.key}`}
+                        type="button"
+                        onClick={() => setDirCalCategoryFilter(active ? 'all' : cat.key)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold border inline-flex items-center gap-1.5 transition-colors ${
+                          active ? cat.activeBtn : cat.idleBtn
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${active ? 'bg-white' : cat.dot}`}></span>
+                        {cat.label} ({cnt})
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="text-[11px] text-slate-400">날짜 칸 클릭: 새 일정 추가 · 일정 클릭: 수정/삭제</span>
+              </div>
+
+              {directorCalendarData.todayItems.length > 0 && (
+                <div className="px-4 py-2 bg-amber-50/90 border-b border-amber-200 flex items-center gap-2 flex-wrap text-xs print:hidden">
+                  <span className="font-extrabold text-amber-900 shrink-0">
+                    📌 오늘({directorCalendarData.todayKey.slice(5).replace('-', '/')}) 일정:
+                  </span>
+                  {directorCalendarData.todayItems.map((ev) => {
+                    const cat = getDirectorCategory(ev.category);
+                    return (
+                      <button
+                        key={`dcal_today_${ev.id}`}
+                        type="button"
+                        onClick={() => openEditDirEventModal(ev)}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold hover:opacity-85 ${cat.badge}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${cat.dot}`}></span>
+                        {ev.timeText ? `${ev.timeText} ` : ''}{ev.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="overflow-x-auto">
+                <div className="min-w-[760px]">
+                  <div className="hidden print:flex items-center justify-between px-4 py-3 border-b border-slate-300">
+                    <h2 className="text-xl font-black text-slate-900">
+                      {directorCalendarData.year}년 {directorCalendarData.month}월 원장 일정 달력
+                    </h2>
+                    <div className="flex items-center gap-2 text-xs">
+                      {DIRECTOR_EVENT_CATEGORIES.map(c => (
+                        <span key={`pr_${c.key}`} className={`px-2 py-0.5 rounded border font-bold ${c.badge}`}>{c.label}</span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-7 bg-slate-100 border-b border-slate-200 text-center text-xs font-extrabold">
+                    {DAY_KO_NAMES.map((dName, idx) => (
+                      <div
+                        key={`dcal_h_${dName}`}
+                        className={`py-2 ${idx === 0 ? 'text-rose-600' : idx === 6 ? 'text-indigo-600' : 'text-slate-700'}`}
+                      >
+                        {dName}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-7 divide-x divide-y divide-slate-200 bg-white">
+                    {directorCalendarData.cells.map((cell, idx) => {
+                      if (!cell) {
+                        return <div key={`dcal_empty_${idx}`} className="min-h-[108px] bg-slate-50/60" />;
+                      }
+                      const isToday = cell.dateKey === directorCalendarData.todayKey;
+                      const dow = idx % 7;
+                      return (
+                        <div
+                          key={`dcal_cell_${cell.dateKey}`}
+                          onClick={() => openNewDirEventModal(cell.dateKey)}
+                          className={`min-h-[108px] p-1.5 flex flex-col gap-1 cursor-pointer group transition-colors ${
+                            isToday ? 'bg-amber-50/75 ring-2 ring-inset ring-amber-400' : 'hover:bg-violet-50/35'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between px-0.5">
+                            <span
+                              className={`text-xs font-extrabold ${
+                                isToday
+                                  ? 'px-1.5 py-0.5 rounded-full bg-amber-500 text-white'
+                                  : dow === 0
+                                  ? 'text-rose-600'
+                                  : dow === 6
+                                  ? 'text-indigo-600'
+                                  : 'text-slate-700'
+                              }`}
+                            >
+                              {cell.day}
+                            </span>
+                            <span className="text-[10px] font-bold text-violet-500 opacity-0 group-hover:opacity-100 transition-opacity print:hidden">
+                              + 추가
+                            </span>
+                          </div>
+
+                          <div className="space-y-1">
+                            {cell.items.map((ev) => {
+                              const cat = getDirectorCategory(ev.category);
+                              const isMultiDay = ev.endDate && ev.endDate > ev.startDate;
+                              return (
+                                <button
+                                  key={`dcal_ev_${ev.id}_${cell.dateKey}`}
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); openEditDirEventModal(ev); }}
+                                  title={`[${cat.label}] ${ev.title}${ev.timeText ? ` (${ev.timeText})` : ''}${isMultiDay ? ` · ${ev.startDate.slice(5)}~${ev.endDate.slice(5)}` : ''}${ev.memo ? `\n${ev.memo}` : ''}`}
+                                  className={`w-full text-left px-1.5 py-1 rounded-md text-[11px] font-bold border leading-tight transition-all truncate hover:opacity-85 shadow-2xs ${cat.badge}`}
+                                >
+                                  <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle ${cat.dot}`}></span>
+                                  {ev.timeText && <span className="opacity-85 mr-1">{ev.timeText}</span>}
+                                  <span className="font-extrabold">{ev.title}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 space-y-3 print:hidden">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-violet-600" />
+                  {directorCalendarData.month}월 등록된 일정 ({directorCalendarData.filteredMonthEvents.length}건)
+                </h3>
+                <span className="text-[11px] text-slate-400">항목을 클릭하면 상세 메모 확인·수정 가능</span>
+              </div>
+
+              {directorCalendarData.filteredMonthEvents.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                  이번 달 등록된 일정이 없습니다. 달력 날짜를 클릭하거나 상단 [+ 일정 추가] 버튼으로 추가해 보세요.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {directorCalendarData.filteredMonthEvents.map((ev) => {
+                    const cat = getDirectorCategory(ev.category);
+                    const isMultiDay = ev.endDate && ev.endDate > ev.startDate;
+                    const dateLabel = isMultiDay
+                      ? `${ev.startDate.slice(5)} ~ ${ev.endDate.slice(5)}`
+                      : ev.startDate.slice(5);
+                    return (
+                      <div
+                        key={`dcal_list_${ev.id}`}
+                        onClick={() => openEditDirEventModal(ev)}
+                        className="p-3 rounded-xl border border-slate-200 hover:border-violet-300 bg-slate-50/50 hover:bg-violet-50/25 cursor-pointer transition-all flex flex-wrap items-start justify-between gap-2"
+                      >
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-extrabold text-slate-700 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                              {dateLabel}
+                            </span>
+                            <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border ${cat.badge}`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${cat.dot}`}></span>
+                              {cat.label}
+                            </span>
+                            {ev.timeText && (
+                              <span className="text-xs font-bold text-indigo-700">{ev.timeText}</span>
+                            )}
+                            <span className="font-extrabold text-sm text-slate-900">{ev.title}</span>
+                          </div>
+                          {ev.memo && (
+                            <p className="text-xs text-slate-600 whitespace-pre-wrap pl-1">{ev.memo}</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); openEditDirEventModal(ev); }}
+                            className="p-1.5 text-slate-400 hover:text-indigo-600"
+                            title="수정"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); handleDeleteDirEvent(ev.id); }}
+                            className="p-1.5 text-slate-400 hover:text-red-500"
+                            title="삭제"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -5225,6 +5718,137 @@ export default function App() {
               <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-sm">
                 정식 학생 명단으로 이동하기
               </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isDirector && showDirEventModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setShowDirEventModal(false)}>
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-1.5">
+                <Lock className="w-4 h-4 text-violet-600" />
+                {editingDirEventId ? '원장 일정 수정' : '원장 새 일정 등록'}
+              </h3>
+              <button type="button" onClick={() => setShowDirEventModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveDirEvent} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">카테고리 (색상 구분)</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {DIRECTOR_EVENT_CATEGORIES.map((cat) => {
+                    const active = dirEventCategory === cat.key;
+                    return (
+                      <button
+                        key={`dcal_cat_${cat.key}`}
+                        type="button"
+                        onClick={() => setDirEventCategory(cat.key)}
+                        className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-all ${
+                          active ? cat.activeBtn : cat.idleBtn
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${active ? 'bg-white' : cat.dot}`}></span>
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">일정 제목 *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="예: 김민수 레벨테스트, 겨울방학, 상동중 기말고사"
+                  value={dirEventTitle}
+                  onChange={(e) => setDirEventTitle(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:border-violet-600"
+                  autoFocus
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">시작일</label>
+                  <input
+                    type="date"
+                    required
+                    value={dirEventStartDate}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setDirEventStartDate(nextStart);
+                      if (!dirEventEndDate || dirEventEndDate < nextStart) {
+                        setDirEventEndDate(nextStart);
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-violet-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">종료일 (기간 일정 시)</label>
+                  <input
+                    type="date"
+                    min={dirEventStartDate}
+                    value={dirEventEndDate}
+                    onChange={(e) => setDirEventEndDate(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-violet-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">시간 (선택)</label>
+                <input
+                  type="text"
+                  placeholder="예: 오후 4:30, 14:00~15:00"
+                  value={dirEventTime}
+                  onChange={(e) => setDirEventTime(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-violet-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">상세 메모 (선택)</label>
+                <textarea
+                  rows={3}
+                  placeholder="연락처, 상담 메모, 시험 범위, 준비사항 등 자유롭게 기록..."
+                  value={dirEventMemo}
+                  onChange={(e) => setDirEventMemo(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm resize-none focus:outline-none focus:border-violet-600"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {editingDirEventId ? (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteDirEvent(editingDirEventId)}
+                    className="px-3 py-2.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />삭제
+                  </button>
+                ) : <div />}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDirEventModal(false)}
+                    className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold shadow-2xs"
+                  >
+                    {editingDirEventId ? '수정 저장' : '일정 저장'}
+                  </button>
+                </div>
+              </div>
             </form>
           </div>
         </div>
