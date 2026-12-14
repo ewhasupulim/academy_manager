@@ -1527,7 +1527,7 @@ export default function App() {
   };
 
   const handleUpdateStudentBirthDate = async (studentName, grade, newBirthVal) => {
-    if (!isDirector) return;
+    if (!currentUser) return;
     const docId = `${studentName}_${grade}`;
     await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
       studentName,
@@ -6027,28 +6027,22 @@ export default function App() {
                     </div>
 
                     <div>
-                      {isDirector ? (
-                        <div className="flex items-center gap-1.5 px-2 py-1 bg-white/90 border border-slate-200 rounded-lg focus-within:bg-white focus-within:border-indigo-500">
-                          <span className="text-[11px] font-bold text-slate-400 shrink-0">🎂 생일</span>
-                          <input
-                            type="text"
-                            key={`birth_${stu.key}_${stu.birthDate}`}
-                            defaultValue={stu.birthDate || ''}
-                            placeholder="예: 2015-05-12"
-                            onBlur={(e) => {
-                              if (e.target.value.trim() !== (stu.birthDate || '')) {
-                                handleUpdateStudentBirthDate(stu.studentName, stu.grade, e.target.value);
-                              }
-                            }}
-                            onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
-                            className="w-full text-xs font-semibold text-slate-800 bg-transparent focus:outline-none"
-                          />
-                        </div>
-                      ) : (
-                        <div className="px-2 py-1 text-xs rounded-lg bg-white/85 text-slate-700 border border-slate-200 font-semibold truncate">
-                          🎂 {stu.birthDate || '생년월일 미입력'}
-                        </div>
-                      )}
+                      <div className="flex items-center gap-1.5 px-2 py-1 bg-white/90 border border-slate-200 rounded-lg focus-within:bg-white focus-within:border-indigo-500">
+                        <span className="text-[11px] font-bold text-slate-400 shrink-0">🎂 생일</span>
+                        <input
+                          type="text"
+                          key={`birth_${stu.key}_${stu.birthDate}`}
+                          defaultValue={stu.birthDate || ''}
+                          placeholder="예: 2015-05-12"
+                          onBlur={(e) => {
+                            if (e.target.value.trim() !== (stu.birthDate || '')) {
+                              handleUpdateStudentBirthDate(stu.studentName, stu.grade, e.target.value);
+                            }
+                          }}
+                          onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+                          className="w-full text-xs font-semibold text-slate-800 bg-transparent focus:outline-none"
+                        />
+                      </div>
                     </div>
                   </div>
 
