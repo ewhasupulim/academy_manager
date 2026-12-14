@@ -41,10 +41,20 @@ const DIRECTOR_EVENT_CATEGORIES = [
   {
     key: 'level_consult',
     label: '레벨테스트 및 상담',
+    directorOnly: true,
     dot: 'bg-violet-500',
     badge: 'bg-violet-100 text-violet-900 border-violet-300',
     activeBtn: 'bg-violet-600 text-white border-violet-600 shadow-2xs',
     idleBtn: 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'
+  },
+  {
+    key: 'supulim',
+    label: '수풀림일정',
+    directorOnly: true,
+    dot: 'bg-indigo-600',
+    badge: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+    activeBtn: 'bg-indigo-600 text-white border-indigo-600 shadow-2xs',
+    idleBtn: 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
   },
   {
     key: 'class_start',
@@ -80,10 +90,12 @@ const DIRECTOR_EVENT_CATEGORIES = [
   }
 ];
 
-const getDirectorCategory = (key) =>
-  DIRECTOR_EVENT_CATEGORIES.find(c => c.key === key) || DIRECTOR_EVENT_CATEGORIES[4];
+const DIRECTOR_ONLY_CATEGORY_KEYS = ['level_consult', 'supulim'];
 
-const ACADEMY_PUBLIC_CATEGORIES = DIRECTOR_EVENT_CATEGORIES.filter(c => c.key !== 'level_consult');
+const getDirectorCategory = (key) =>
+  DIRECTOR_EVENT_CATEGORIES.find(c => c.key === key) || DIRECTOR_EVENT_CATEGORIES.find(c => c.key === 'etc');
+
+const ACADEMY_PUBLIC_CATEGORIES = DIRECTOR_EVENT_CATEGORIES.filter(c => !DIRECTOR_ONLY_CATEGORY_KEYS.includes(c.key));
 
 const FIXED_KR_HOLIDAYS = {
   '01-01': '신정',
@@ -866,7 +878,7 @@ export default function App() {
       const list = [];
       snapshot.forEach((docSnap) => {
         const data = docSnap.data();
-        if (!isDirector && data.category === 'level_consult') return;
+        if (!isDirector && DIRECTOR_ONLY_CATEGORY_KEYS.includes(data.category)) return;
         list.push({ id: docSnap.id, ...data });
       });
       list.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || '') || (a.timeText || '').localeCompare(b.timeText || '') || (a.createdAt || 0) - (b.createdAt || 0));
@@ -2461,7 +2473,7 @@ export default function App() {
     const baseDate = dateStr || getTodayStr();
     setEditingDirEventId(null);
     setDirEventTitle('');
-    setDirEventCategory(dirCalCategoryFilter !== 'all' ? dirCalCategoryFilter : 'level_consult');
+    setDirEventCategory(dirCalCategoryFilter !== 'all' && dirCalCategoryFilter !== 'birthday' ? dirCalCategoryFilter : 'level_consult');
     setDirEventStartDate(baseDate);
     setDirEventEndDate(baseDate);
     setDirEventTime('');
@@ -2652,7 +2664,7 @@ export default function App() {
     const monthStartKey = `${year}-${String(month).padStart(2, '0')}-01`;
     const monthEndKey = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
 
-    const publicEvents = directorEvents.filter(ev => getDirectorCategory(ev.category).key !== 'level_consult');
+    const publicEvents = directorEvents.filter(ev => !DIRECTOR_ONLY_CATEGORY_KEYS.includes(getDirectorCategory(ev.category).key));
 
     const categoryCounts = {};
     ACADEMY_PUBLIC_CATEGORIES.forEach(c => { categoryCounts[c.key] = 0; });
@@ -6696,7 +6708,7 @@ export default function App() {
 
             <form onSubmit={handleSaveDirEvent} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1.5">카테고리 (색상 구분)</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">카테고리 (색상 구분 · 🔒 원장 전용)</label>
                 <div className="flex flex-wrap gap-1.5">
                   {DIRECTOR_EVENT_CATEGORIES.map((cat) => {
                     const active = dirEventCategory === cat.key;
@@ -6710,6 +6722,7 @@ export default function App() {
                         }`}
                       >
                         <span className={`w-2 h-2 rounded-full ${active ? 'bg-white' : cat.dot}`}></span>
+                        {cat.directorOnly && <Lock className="w-3 h-3" />}
                         {cat.label}
                       </button>
                     );
