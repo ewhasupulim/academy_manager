@@ -284,27 +284,37 @@ const STAFF_CARD_THEMES = {
   '원장': {
     card: 'bg-sky-50/90 border-sky-300 hover:border-sky-400',
     divider: 'border-sky-200/80',
-    activeBtn: 'bg-sky-600 text-white shadow-2xs'
+    activeBtn: 'bg-sky-600 text-white shadow-2xs',
+    classIdle: 'bg-sky-100/90 text-sky-900 border-sky-300 hover:bg-sky-200/80',
+    classActive: 'bg-sky-600 text-white border-sky-700 ring-2 ring-sky-300 shadow-xs'
   },
   '문세영T': {
     card: 'bg-pink-50/90 border-pink-300 hover:border-pink-400',
     divider: 'border-pink-200/80',
-    activeBtn: 'bg-pink-600 text-white shadow-2xs'
+    activeBtn: 'bg-pink-600 text-white shadow-2xs',
+    classIdle: 'bg-pink-100/90 text-pink-900 border-pink-300 hover:bg-pink-200/80',
+    classActive: 'bg-pink-600 text-white border-pink-700 ring-2 ring-pink-300 shadow-xs'
   },
   '최유민T': {
     card: 'bg-purple-50/90 border-purple-300 hover:border-purple-400',
     divider: 'border-purple-200/80',
-    activeBtn: 'bg-purple-600 text-white shadow-2xs'
+    activeBtn: 'bg-purple-600 text-white shadow-2xs',
+    classIdle: 'bg-purple-100/90 text-purple-900 border-purple-300 hover:bg-purple-200/80',
+    classActive: 'bg-purple-600 text-white border-purple-700 ring-2 ring-purple-300 shadow-xs'
   },
   '박수민T': {
     card: 'bg-emerald-50/90 border-emerald-300 hover:border-emerald-400',
     divider: 'border-emerald-200/80',
-    activeBtn: 'bg-emerald-600 text-white shadow-2xs'
+    activeBtn: 'bg-emerald-600 text-white shadow-2xs',
+    classIdle: 'bg-emerald-100/90 text-emerald-900 border-emerald-300 hover:bg-emerald-200/80',
+    classActive: 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-300 shadow-xs'
   },
   '임옥선T': {
     card: 'bg-amber-50/90 border-amber-300 hover:border-amber-400',
     divider: 'border-amber-200/80',
-    activeBtn: 'bg-amber-500 text-white shadow-2xs'
+    activeBtn: 'bg-amber-500 text-white shadow-2xs',
+    classIdle: 'bg-amber-100/90 text-amber-950 border-amber-300 hover:bg-amber-200/80',
+    classActive: 'bg-amber-500 text-white border-amber-600 ring-2 ring-amber-300 shadow-xs'
   }
 };
 
@@ -312,7 +322,9 @@ const getStaffCardTheme = (staffName) =>
   STAFF_CARD_THEMES[staffName] || {
     card: 'bg-white border-slate-200 hover:border-indigo-300',
     divider: 'border-slate-100',
-    activeBtn: 'bg-indigo-600 text-white shadow-2xs'
+    activeBtn: 'bg-indigo-600 text-white shadow-2xs',
+    classIdle: 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100',
+    classActive: 'bg-slate-800 text-white border-slate-900 ring-2 ring-slate-300 shadow-xs'
   };
 
 const WEEKDAYS = [
@@ -1584,10 +1596,66 @@ export default function App() {
 
   const availableClasses = useMemo(() => {
     const classMap = new Map();
-    allRosterStudents.forEach(stu => { if (stu.classTime) classMap.set(stu.classTime, (classMap.get(stu.classTime) || 0) + 1); });
-    dailyLogs.forEach(l => { if (l.classTime && !classMap.has(l.classTime)) classMap.set(l.classTime, 0); });
-    return Array.from(classMap.entries()).map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+    const teacherVotes = new Map();
+
+    const addVote = (clsName, teacherName, weight = 1) => {
+      if (!clsName || !teacherName) return;
+      if (!teacherVotes.has(clsName)) teacherVotes.set(clsName, new Map());
+      const vMap = teacherVotes.get(clsName);
+      vMap.set(teacherName, (vMap.get(teacherName) || 0) + weight);
+    };
+
+    allRosterStudents.forEach(stu => {
+      if (stu.classTime) {
+        classMap.set(stu.classTime, (classMap.get(stu.classTime) || 0) + 1);
+        if (stu.assignedTeacher) addVote(stu.classTime, stu.assignedTeacher, 10);
+      }
+    });
+    dailyLogs.forEach(l => {
+      if (l.classTime) {
+        if (!classMap.has(l.classTime)) classMap.set(l.classTime, 0);
+        if (l.teacher) addVote(l.classTime, l.teacher, 1);
+      }
+    });
+
+    const inferTeacher = (clsName) => {
+      const nameMatched = MAKEUP_TEACHER_ORDER.find(t =>
+        clsName.includes(t) || clsName.includes(t.replace('T', ''))
+      );
+      const votes = teacherVotes.get(clsName);
+      if (votes && votes.size > 0) {
+        let bestTeacher = '';
+        let bestScore = -1;
+        votes.forEach((score, tName) => {
+          if (score > bestScore) { bestScore = score; bestTeacher = tName; }
+        });
+        if (bestTeacher) return bestTeacher;
+      }
+      return nameMatched || '미배정';
+    };
+
+    return Array.from(classMap.entries())
+      .map(([name, count]) => ({ name, count, teacher: inferTeacher(name) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   }, [allRosterStudents, dailyLogs]);
+
+  const availableClassesByTeacher = useMemo(() => {
+    const map = new Map();
+    availableClasses.forEach(cls => {
+      const key = cls.teacher || '미배정';
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(cls);
+    });
+
+    const baseOrder = currentUser && MAKEUP_TEACHER_ORDER.includes(currentUser)
+      ? [currentUser, ...MAKEUP_TEACHER_ORDER.filter(t => t !== currentUser)]
+      : [...MAKEUP_TEACHER_ORDER];
+
+    const extraKeys = Array.from(map.keys()).filter(k => !baseOrder.includes(k));
+    return [...baseOrder, ...extraKeys]
+      .filter(t => (map.get(t) || []).length > 0)
+      .map(teacher => ({ teacher, classes: map.get(teacher) || [] }));
+  }, [availableClasses, currentUser]);
 
   const studentsInBatchClass = useMemo(() => selectedBatchClass ? allRosterStudents.filter(s => s.classTime === selectedBatchClass) : [], [allRosterStudents, selectedBatchClass]);
 
@@ -5222,7 +5290,7 @@ export default function App() {
                     <div>
                       <label className="block text-xs font-bold text-slate-600 mb-1">담당 선생님</label>
                       <select value={logTeacher} onChange={(e) => setLogTeacher(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold">
-                        {STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}
+                        {MAKEUP_TEACHER_ORDER.map(t => <option key={t} value={t}>{t}</option>)}
                       </select>
                     </div>
                   </div>
@@ -5254,26 +5322,38 @@ export default function App() {
                           )}
                         </div>
 
-                        <div className="flex flex-wrap gap-1.5">
-                          {availableClasses.length === 0 ? (
-                            <span className="text-xs text-slate-400">등록된 반이 없습니다. [학생 등록·배정] 탭에서 반을 먼저 배정해 주세요.</span>
-                          ) : (
-                            availableClasses.map(cls => (
-                              <button
-                                key={cls.name}
-                                type="button"
-                                onClick={() => setSelectedBatchClass(cls.name)}
-                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                                  selectedBatchClass === cls.name
-                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                                    : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400'
-                                }`}
-                              >
-                                {cls.name} ({cls.count}명)
-                              </button>
-                            ))
-                          )}
-                        </div>
+                        {availableClasses.length === 0 ? (
+                          <span className="text-xs text-slate-400">등록된 반이 없습니다. [학생 등록·배정] 탭에서 반을 먼저 배정해 주세요.</span>
+                        ) : (
+                          <div className="space-y-2">
+                            {availableClassesByTeacher.map(({ teacher, classes }) => {
+                              const badgeTheme = getStaffTheme(teacher);
+                              const cardTheme = getStaffCardTheme(teacher);
+                              return (
+                                <div key={`cls_grp_${teacher}`} className="flex flex-wrap items-center gap-1.5">
+                                  <span className={`px-2 py-1 rounded-lg border text-[11px] font-extrabold shrink-0 min-w-[58px] text-center ${badgeTheme.badge}`}>
+                                    {teacher}
+                                  </span>
+                                  {classes.map(cls => {
+                                    const isSelected = selectedBatchClass === cls.name;
+                                    return (
+                                      <button
+                                        key={cls.name}
+                                        type="button"
+                                        onClick={() => setSelectedBatchClass(cls.name)}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                                          isSelected ? cardTheme.classActive : cardTheme.classIdle
+                                        }`}
+                                      >
+                                        {cls.name} ({cls.count}명)
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
 
                       {selectedBatchClass && (
