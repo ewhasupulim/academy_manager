@@ -327,6 +327,78 @@ const getStaffCardTheme = (staffName) =>
     classActive: 'bg-slate-800 text-white border-slate-900 ring-2 ring-slate-300 shadow-xs'
   };
 
+const CLASS_BOX_THEMES = [
+  {
+    dot: 'bg-sky-500',
+    pill: 'bg-sky-100 text-sky-900 border-sky-300',
+    card: 'bg-sky-50/90 border-sky-300 hover:border-sky-500',
+    divider: 'border-sky-200/80',
+    accent: 'text-sky-700'
+  },
+  {
+    dot: 'bg-pink-500',
+    pill: 'bg-pink-100 text-pink-900 border-pink-300',
+    card: 'bg-pink-50/90 border-pink-300 hover:border-pink-500',
+    divider: 'border-pink-200/80',
+    accent: 'text-pink-700'
+  },
+  {
+    dot: 'bg-emerald-500',
+    pill: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    card: 'bg-emerald-50/90 border-emerald-300 hover:border-emerald-500',
+    divider: 'border-emerald-200/80',
+    accent: 'text-emerald-700'
+  },
+  {
+    dot: 'bg-amber-500',
+    pill: 'bg-amber-100 text-amber-950 border-amber-300',
+    card: 'bg-amber-50/90 border-amber-300 hover:border-amber-500',
+    divider: 'border-amber-200/80',
+    accent: 'text-amber-800'
+  },
+  {
+    dot: 'bg-purple-500',
+    pill: 'bg-purple-100 text-purple-900 border-purple-300',
+    card: 'bg-purple-50/90 border-purple-300 hover:border-purple-500',
+    divider: 'border-purple-200/80',
+    accent: 'text-purple-700'
+  },
+  {
+    dot: 'bg-orange-500',
+    pill: 'bg-orange-100 text-orange-900 border-orange-300',
+    card: 'bg-orange-50/90 border-orange-300 hover:border-orange-500',
+    divider: 'border-orange-200/80',
+    accent: 'text-orange-700'
+  },
+  {
+    dot: 'bg-teal-500',
+    pill: 'bg-teal-100 text-teal-900 border-teal-300',
+    card: 'bg-teal-50/90 border-teal-300 hover:border-teal-500',
+    divider: 'border-teal-200/80',
+    accent: 'text-teal-700'
+  },
+  {
+    dot: 'bg-indigo-500',
+    pill: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+    card: 'bg-indigo-50/90 border-indigo-300 hover:border-indigo-500',
+    divider: 'border-indigo-200/80',
+    accent: 'text-indigo-700'
+  }
+];
+
+const NEUTRAL_CLASS_BOX_THEME = {
+  dot: 'bg-slate-400',
+  pill: 'bg-slate-100 text-slate-700 border-slate-300',
+  card: 'bg-white border-slate-200 hover:border-slate-400',
+  divider: 'border-slate-100',
+  accent: 'text-slate-600'
+};
+
+const getClassBoxTheme = (className, index = 0) => {
+  if (!className || className === '반 미지정') return NEUTRAL_CLASS_BOX_THEME;
+  return CLASS_BOX_THEMES[index % CLASS_BOX_THEMES.length];
+};
+
 const WEEKDAYS = [
   { key: 'MON', label: 'MON', ko: '월' },
   { key: 'TUE', label: 'TUE', ko: '화' },
@@ -5806,13 +5878,15 @@ export default function App() {
                                   등록된 수업 일지가 없습니다.
                                 </div>
                               ) : (
-                                section.classGroups.map((cg) => (
+                                section.classGroups.map((cg, cgIdx) => {
+                                  const clsTheme = getClassBoxTheme(cg.className, cgIdx);
+                                  return (
                                   <div key={`log_t_${section.teacher}_${cg.className}`} className="space-y-2">
                                     <div className="flex items-center justify-between px-1">
-                                      <span className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
-                                        <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                                      <span className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1.5 ${clsTheme.pill}`}>
+                                        <span className={`w-2 h-2 rounded-full inline-block ${clsTheme.dot}`}></span>
                                         {cg.className}
-                                        <span className="text-[11px] font-semibold text-slate-400">({cg.students.length}명)</span>
+                                        <span className="text-[11px] font-bold opacity-75">({cg.students.length}명)</span>
                                       </span>
                                       <span className="text-[11px] text-slate-400">학생 이름을 클릭하면 누적 일지 전체 보기</span>
                                     </div>
@@ -5831,34 +5905,35 @@ export default function App() {
                                               teacher: section.teacher,
                                               className: stu.className
                                             })}
-                                            className="bg-white p-3 rounded-xl border border-slate-200 hover:border-emerald-400 hover:shadow-sm transition-all text-left flex flex-col justify-between gap-1.5 group"
+                                            className={`p-3 rounded-xl border hover:shadow-sm transition-all text-left flex flex-col justify-between gap-1.5 group ${clsTheme.card}`}
                                           >
                                             <div className="flex items-center justify-between gap-1">
                                               <div className="flex items-center gap-1 min-w-0">
-                                                <span className="font-extrabold text-sm text-slate-900 group-hover:text-emerald-700 truncate">{stu.studentName}</span>
-                                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{stu.grade}</span>
+                                                <span className="font-extrabold text-sm text-slate-900 group-hover:underline truncate">{stu.studentName}</span>
+                                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white/90 text-slate-700 border border-slate-200/80 shrink-0">{stu.grade}</span>
                                               </div>
                                               {hasHwSymbol && renderHomeworkDisplayBadge(latest.homework)}
                                             </div>
                                             {latest?.progress ? (
-                                              <div className="text-[11px] text-slate-600 truncate">
+                                              <div className="text-[11px] text-slate-700 truncate">
                                                 {latest.progress}
                                               </div>
                                             ) : (
-                                              <div className="text-[11px] text-slate-400 truncate">
+                                              <div className="text-[11px] text-slate-500 truncate">
                                                 {latest?.homeworkNote || latest?.attitude || '기록 보기'}
                                               </div>
                                             )}
-                                            <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100">
+                                            <div className={`flex items-center justify-between text-[10px] text-slate-500 pt-1 border-t ${clsTheme.divider}`}>
                                               <span>최근 {latest?.date ? latest.date.slice(5) : '-'}</span>
-                                              <span className="font-bold text-emerald-700">{stu.logs.length}건 ›</span>
+                                              <span className={`font-extrabold ${clsTheme.accent}`}>{stu.logs.length}건 ›</span>
                                             </div>
                                           </button>
                                         );
                                       })}
                                     </div>
                                   </div>
-                                ))
+                                  );
+                                })
                               )}
                             </div>
                           )}
@@ -5873,8 +5948,9 @@ export default function App() {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {groupedDailyLogsByClass.map((group) => {
+                  {groupedDailyLogsByClass.map((group, groupIdx) => {
                     const isClassCollapsed = Boolean(collapsedLogClasses[group.className]);
+                    const clsTheme = getClassBoxTheme(group.className, groupIdx);
                     return (
                       <div key={group.className} className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
                         <button
@@ -5883,6 +5959,7 @@ export default function App() {
                           className="w-full px-4 py-3 bg-slate-800 text-white flex items-center justify-between gap-2 text-left"
                         >
                           <div className="flex items-center gap-2">
+                            <span className={`w-2.5 h-2.5 rounded-full inline-block ${clsTheme.dot}`}></span>
                             <span className="font-extrabold text-sm">{group.className}</span>
                             <span className="text-xs px-2 py-0.5 rounded-full bg-slate-700 text-slate-200 font-semibold">
                               총 {group.logs.length}건
@@ -5915,9 +5992,9 @@ export default function App() {
                                   {!isDateCollapsed && (
                                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
                                       {dg.logs.map((log) => (
-                                        <div key={log.id} className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs flex flex-col justify-between gap-2">
+                                        <div key={log.id} className={`p-3.5 rounded-xl border shadow-2xs flex flex-col justify-between gap-2 ${clsTheme.card}`}>
                                           <div className="space-y-1.5">
-                                            <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-slate-100">
+                                            <div className={`flex items-center justify-between gap-1 pb-1.5 border-b ${clsTheme.divider}`}>
                                               <div className="flex items-center gap-1.5 min-w-0">
                                                 <span className="font-extrabold text-sm text-slate-900 shrink-0">{log.studentName}</span>
                                                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{log.grade}</span>
