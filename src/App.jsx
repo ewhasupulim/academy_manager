@@ -637,6 +637,10 @@ export default function App() {
 
   const [ttTeacher, setTtTeacher] = useState('원장');
   const [ttIsDraftMode, setTtIsDraftMode] = useState(false);
+  const [showAddProspectiveTt, setShowAddProspectiveTt] = useState(false);
+  const [newProspectiveName, setNewProspectiveName] = useState('');
+  const [isRenamingProspectiveTt, setIsRenamingProspectiveTt] = useState(false);
+  const [renameProspectiveName, setRenameProspectiveName] = useState('');
   const [ttTitleEdit, setTtTitleEdit] = useState('');
   const [ttShowSat, setTtShowSat] = useState(false);
   const [showBlockModal, setShowBlockModal] = useState(false);
@@ -928,6 +932,15 @@ export default function App() {
   const isDraftTimetableActive = isDirector && ttIsDraftMode;
   const activeTimetableCollection = isDraftTimetableActive ? DRAFT_TIMETABLE_COLLECTION : TIMETABLE_COLLECTION;
 
+  const prospectiveDraftTeachers = useMemo(() => {
+    return Object.entries(draftTimetables)
+      .filter(([key]) => !MAKEUP_TEACHER_ORDER.includes(key))
+      .sort((a, b) => (a[1]?.createdAt || 0) - (b[1]?.createdAt || 0) || a[0].localeCompare(b[0], 'ko'))
+      .map(([key]) => key);
+  }, [draftTimetables]);
+
+  const isProspectiveTtSelected = isDraftTimetableActive && !MAKEUP_TEACHER_ORDER.includes(ttTeacher);
+
   const defaultTimetableTitle = useMemo(() => {
     const yy = String(new Date().getFullYear()).slice(2);
     const mm = new Date().getMonth() + 1;
@@ -1129,6 +1142,73 @@ export default function App() {
       updatedAt: Date.now()
     }, { merge: true });
     showToast(`${ttTeacher} 예비 시간표가 실제 운영 시간표에 반영되었습니다!`);
+  };
+
+  const handleAddProspectiveDraftTeacher = async (e) => {
+    e.preventDefault();
+    if (!isDirector) return;
+    const cleanName = newProspectiveName.trim().replace(/[\/]/g, '');
+    if (!cleanName) {
+      alert('예정 선생님 이름을 입력해 주세요.');
+      return;
+    }
+    if (MAKEUP_TEACHER_ORDER.includes(cleanName) || draftTimetables[cleanName]) {
+      alert(`'${cleanName}' 시간표가 이미 존재합니다. 다른 이름을 입력해 주세요.`);
+      return;
+    }
+    const yy = String(new Date().getFullYear()).slice(2);
+    const mm = new Date().getMonth() + 1;
+    await setDoc(doc(db, DRAFT_TIMETABLE_COLLECTION, cleanName), {
+      title: `${yy}년 ${mm}월 예비 (${cleanName})`,
+      blocks: [],
+      isProspective: true,
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    });
+    setTtTeacher(cleanName);
+    setNewProspectiveName('');
+    setShowAddProspectiveTt(false);
+    showToast(`예정 선생님 [${cleanName}] 예비 시간표가 추가되었습니다.`);
+  };
+
+  const handleRenameProspectiveDraftTeacher = async (e) => {
+    e.preventDefault();
+    if (!isDirector || !isProspectiveTtSelected) return;
+    const oldName = ttTeacher;
+    const newName = renameProspectiveName.trim().replace(/[\/]/g, '');
+    if (!newName || newName === oldName) {
+      setIsRenamingProspectiveTt(false);
+      return;
+    }
+    if (MAKEUP_TEACHER_ORDER.includes(newName) || draftTimetables[newName]) {
+      alert(`'${newName}' 시간표가 이미 존재합니다.`);
+      return;
+    }
+    const oldDoc = draftTimetables[oldName] || { title: defaultTimetableTitle, blocks: [] };
+    const nextTitle = (oldDoc.title || '').includes(oldName)
+      ? oldDoc.title.replace(oldName, newName)
+      : (oldDoc.title || `예비 (${newName})`);
+    await setDoc(doc(db, DRAFT_TIMETABLE_COLLECTION, newName), {
+      ...oldDoc,
+      title: nextTitle,
+      isProspective: true,
+      updatedAt: Date.now()
+    });
+    await deleteDoc(doc(db, DRAFT_TIMETABLE_COLLECTION, oldName));
+    setTtTeacher(newName);
+    setIsRenamingProspectiveTt(false);
+    setRenameProspectiveName('');
+    showToast(`예정 선생님 이름이 [${newName}]으로 변경되었습니다.`);
+  };
+
+  const handleDeleteProspectiveDraftTeacher = async () => {
+    if (!isDirector || !isProspectiveTtSelected) return;
+    const targetName = ttTeacher;
+    if (!window.confirm(`예정 선생님 [${targetName}]의 예비 시간표를 완전히 삭제하시겠습니까?`)) return;
+    await deleteDoc(doc(db, DRAFT_TIMETABLE_COLLECTION, targetName));
+    setTtTeacher('원장');
+    setIsRenamingProspectiveTt(false);
+    showToast(`[${targetName}] 예비 시간표가 삭제되었습니다.`);
   };
 
   const openNewBlockModal = (dayKey = 'MON') => {
@@ -4009,7 +4089,7 @@ export default function App() {
                     <button
                       key={`tt_tab_${staff}`}
                       type="button"
-                      onClick={() => setTtTeacher(staff)}
+                      onClick={() => { setTtTeacher(staff); setIsRenamingProspectiveTt(false); }}
                       className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all ${
                         ttTeacher === staff
                           ? isDraftTimetableActive
@@ -4021,12 +4101,43 @@ export default function App() {
                       {staff}
                     </button>
                   ))}
+                  {isDraftTimetableActive && prospectiveDraftTeachers.map(pName => (
+                    <button
+                      key={`tt_tab_prosp_${pName}`}
+                      type="button"
+                      onClick={() => { setTtTeacher(pName); setIsRenamingProspectiveTt(false); }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all inline-flex items-center gap-1 ${
+                        ttTeacher === pName
+                          ? 'bg-fuchsia-600 text-white border-fuchsia-600 shadow-xs'
+                          : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200 hover:bg-fuchsia-100'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />{pName}
+                    </button>
+                  ))}
+                  {isDraftTimetableActive && (
+                    <button
+                      type="button"
+                      onClick={() => { setShowAddProspectiveTt(!showAddProspectiveTt); setNewProspectiveName(''); }}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-bold border border-dashed border-violet-400 bg-white hover:bg-violet-100 text-violet-700 inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />예정 선생님 추가
+                    </button>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   {isDirector && (
                     <button
                       type="button"
-                      onClick={() => setTtIsDraftMode(!ttIsDraftMode)}
+                      onClick={() => {
+                        const nextMode = !ttIsDraftMode;
+                        setTtIsDraftMode(nextMode);
+                        setShowAddProspectiveTt(false);
+                        setIsRenamingProspectiveTt(false);
+                        if (!nextMode && !MAKEUP_TEACHER_ORDER.includes(ttTeacher)) {
+                          setTtTeacher('원장');
+                        }
+                      }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-1.5 transition-all ${
                         isDraftTimetableActive
                           ? 'bg-violet-600 hover:bg-violet-700 text-white border-violet-700 shadow-xs'
@@ -4047,28 +4158,92 @@ export default function App() {
                 </div>
               </div>
 
+              {isDraftTimetableActive && showAddProspectiveTt && (
+                <form onSubmit={handleAddProspectiveDraftTeacher} className="p-2.5 rounded-xl bg-white border border-fuchsia-300 flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-extrabold text-fuchsia-800 flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5" />새 예정 선생님:
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    placeholder="이름 입력 (예: 신규T, 예정1T, 김OO선생님)"
+                    value={newProspectiveName}
+                    onChange={(e) => setNewProspectiveName(e.target.value)}
+                    className="flex-1 min-w-[180px] px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-bold focus:outline-none focus:border-fuchsia-500"
+                    autoFocus
+                  />
+                  <button type="submit" className="px-3 py-1.5 bg-fuchsia-600 hover:bg-fuchsia-700 text-white rounded-lg text-xs font-bold">
+                    예비 시간표 생성
+                  </button>
+                  <button type="button" onClick={() => setShowAddProspectiveTt(false)} className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-xs font-bold">
+                    취소
+                  </button>
+                </form>
+              )}
+
               {isDraftTimetableActive && (
                 <div className="px-3 py-2 rounded-xl bg-violet-100/90 border border-violet-300 flex flex-wrap items-center justify-between gap-2 text-xs text-violet-950">
                   <span className="font-bold flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-violet-700 shrink-0" />
-                    원장님 전용 예비 시간표입니다. 여기서 미리 구성한 내용은 선생님 화면에 보이지 않습니다.
+                    {isProspectiveTtSelected
+                      ? `예정 선생님 [${ttTeacher}] 전용 예비 시간표입니다. 자유롭게 이름·수업 블록을 수정할 수 있습니다.`
+                      : '원장님 전용 예비 시간표입니다. 여기서 미리 구성한 내용은 선생님 화면에 보이지 않습니다.'}
                   </span>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={handleCopyLiveToDraft}
-                      className="px-2.5 py-1 bg-white hover:bg-violet-50 text-violet-800 border border-violet-300 rounded-lg text-[11px] font-bold"
-                    >
-                      현재 운영 시간표 복사해오기
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handlePublishDraftToLive}
-                      className="px-2.5 py-1 bg-violet-700 hover:bg-violet-800 text-white rounded-lg text-[11px] font-bold"
-                    >
-                      운영 시간표에 반영(공개)
-                    </button>
-                  </div>
+                  {isProspectiveTtSelected ? (
+                    isRenamingProspectiveTt ? (
+                      <form onSubmit={handleRenameProspectiveDraftTeacher} className="flex items-center gap-1.5 flex-wrap">
+                        <input
+                          type="text"
+                          required
+                          value={renameProspectiveName}
+                          onChange={(e) => setRenameProspectiveName(e.target.value)}
+                          placeholder="새 선생님 이름"
+                          className="px-2.5 py-1 bg-white border border-fuchsia-400 rounded-lg text-xs font-bold w-36 focus:outline-none"
+                          autoFocus
+                        />
+                        <button type="submit" className="px-2.5 py-1 bg-fuchsia-600 hover:bg-fuchsia-700 text-white rounded-lg text-[11px] font-bold">
+                          변경 저장
+                        </button>
+                        <button type="button" onClick={() => setIsRenamingProspectiveTt(false)} className="px-2 py-1 bg-white text-slate-600 border border-slate-200 rounded-lg text-[11px] font-bold">
+                          취소
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => { setRenameProspectiveName(ttTeacher); setIsRenamingProspectiveTt(true); }}
+                          className="px-2.5 py-1 bg-white hover:bg-fuchsia-50 text-fuchsia-800 border border-fuchsia-300 rounded-lg text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3 h-3" />선생님 이름 수정
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDeleteProspectiveDraftTeacher}
+                          className="px-2.5 py-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-3 h-3" />예정 시간표 삭제
+                        </button>
+                      </div>
+                    )
+                  ) : (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={handleCopyLiveToDraft}
+                        className="px-2.5 py-1 bg-white hover:bg-violet-50 text-violet-800 border border-violet-300 rounded-lg text-[11px] font-bold"
+                      >
+                        현재 운영 시간표 복사해오기
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handlePublishDraftToLive}
+                        className="px-2.5 py-1 bg-violet-700 hover:bg-violet-800 text-white rounded-lg text-[11px] font-bold"
+                      >
+                        운영 시간표에 반영(공개)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -4076,7 +4251,7 @@ export default function App() {
                 <div className="flex items-center gap-2 flex-1 min-w-[220px]">
                   {isDirector ? (
                     <>
-                      <input type="text" value={ttTitleEdit} onChange={(e) => setTtTitleEdit(e.target.value)} onBlur={handleSaveTimetableTitle} placeholder={isDraftTimetableActive ? '예: 27년 1월 예비 (원장)' : '예: 26년 12월 (원장)'} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-extrabold text-slate-900 w-56 bg-white focus:outline-none focus:border-indigo-600" />
+                      <input type="text" value={ttTitleEdit} onChange={(e) => setTtTitleEdit(e.target.value)} onBlur={handleSaveTimetableTitle} placeholder={isDraftTimetableActive ? '예: 27년 1월 예비 (신규T)' : '예: 26년 12월 (원장)'} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-extrabold text-slate-900 w-56 bg-white focus:outline-none focus:border-indigo-600" />
                       <button type="button" onClick={handleSaveTimetableTitle} className="px-2.5 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold">제목 저장</button>
                     </>
                   ) : (
@@ -4085,10 +4260,12 @@ export default function App() {
                 </div>
                 {isDirector && (
                   <div className="flex items-center gap-2 flex-wrap">
-                    <button type="button" onClick={handleSyncTimetableFromRoster} className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5">
-                      <Wand2 className="w-3.5 h-3.5" />학생 배정 명단에서 자동 불러오기
-                    </button>
-                    <button type="button" onClick={() => openNewBlockModal('MON')} className={`px-3.5 py-2 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs ${isDraftTimetableActive ? 'bg-violet-600 hover:bg-violet-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}>
+                    {!isProspectiveTtSelected && (
+                      <button type="button" onClick={handleSyncTimetableFromRoster} className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                        <Wand2 className="w-3.5 h-3.5" />학생 배정 명단에서 자동 불러오기
+                      </button>
+                    )}
+                    <button type="button" onClick={() => openNewBlockModal('MON')} className={`px-3.5 py-2 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs ${isProspectiveTtSelected ? 'bg-fuchsia-600 hover:bg-fuchsia-700' : isDraftTimetableActive ? 'bg-violet-600 hover:bg-violet-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}>
                       <Plus className="w-4 h-4" />{isDraftTimetableActive ? '예비 수업 블록 추가' : '수업 블록 추가'}
                     </button>
                   </div>
