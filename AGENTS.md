@@ -24,6 +24,7 @@ Firebase 프로젝트(`ewhasu`)의 실데이터가 연결되어 있습니다. **
 - `academy_staff_chat_v1` — 강사 소통방
 - `academy_makeups_v1` — 결석·보강 관리
 - `academy_timetables_v1` — 시간표
+- `academy_draft_timetables_v1` — 원장 전용 예비 시간표 (비공개)
 - `academy_waitlist_v1` — 대기자 관리
 - `academy_director_calendar_v1` — 원장 전용 일정 달력
 - `academy_settings/auth_v1` — 인증 설정
