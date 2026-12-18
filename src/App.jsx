@@ -13,6 +13,7 @@ import {
   CalendarDays, Printer, Wand2, Hourglass, Phone, School, ArrowRightCircle
 } from 'lucide-react';
 import StaffHrPage from './components/StaffHrPage';
+import AcademyExpensePage from './components/AcademyExpensePage';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCcI1KhNNNAIPOkcbz9xw_WgATMgFPPTjw",
@@ -1344,7 +1345,7 @@ export default function App() {
 
   const openStaffManageModal = (initialTab = 'active') => {
     if (!isDirector) return;
-    if (activeTab !== 'staff_hr') {
+    if (activeTab !== 'staff_hr' && activeTab !== 'academy_expenses') {
       setPrevTabBeforeStaffHr(activeTab);
     }
     setStaffModalTab(initialTab);
@@ -1356,6 +1357,14 @@ export default function App() {
     setEditingStaffPinValue('');
     setEditingStaffColorName('');
     setActiveTab('staff_hr');
+  };
+
+  const openAcademyExpensesPage = () => {
+    if (!isDirector) return;
+    if (activeTab !== 'staff_hr' && activeTab !== 'academy_expenses') {
+      setPrevTabBeforeStaffHr(activeTab);
+    }
+    setActiveTab('academy_expenses');
   };
 
   const handleAddStaff = async (e) => {
@@ -4095,6 +4104,16 @@ export default function App() {
                   }`}
                 >
                   <Lock className="w-3 h-3" />선생님 관리
+                </button>
+                <button
+                  onClick={() => activeTab === 'academy_expenses' ? setActiveTab(prevTabBeforeStaffHr || 'notices') : openAcademyExpensesPage()}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border transition-colors ${
+                    activeTab === 'academy_expenses'
+                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                      : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200'
+                  }`}
+                >
+                  <Lock className="w-3 h-3" />학원 지출
                 </button>
                 <button onClick={() => setShowPinModal(true)} className="bg-slate-100 text-slate-700 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
                   <KeyRound className="w-3.5 h-3.5" />비밀번호
@@ -7912,6 +7931,16 @@ export default function App() {
             handleBulkHandoverStudents={handleBulkHandoverStudents}
             accountSubTab={staffModalTab}
             setAccountSubTab={setStaffModalTab}
+          />
+        )}
+
+        {activeTab === 'academy_expenses' && isDirector && (
+          <AcademyExpensePage
+            db={db}
+            isDirector={isDirector}
+            onClose={() => setActiveTab(prevTabBeforeStaffHr || 'notices')}
+            onOpenStaffHr={() => openStaffManageModal('active')}
+            showToast={showToast}
           />
         )}
       </main>
