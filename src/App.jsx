@@ -714,6 +714,8 @@ export default function App() {
   const [chatText, setChatText] = useState('');
   const [chatRecipient, setChatRecipient] = useState('전체');
   const [chatVisibilityFilter, setChatVisibilityFilter] = useState('전체');
+  const [chatAuthorFilter, setChatAuthorFilter] = useState('전체');
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [openReplyId, setOpenReplyId] = useState(null);
   const [replyInputs, setReplyInputs] = useState({});
   const noticeContainerRef = useRef(null);
@@ -877,6 +879,8 @@ export default function App() {
       setExpandedLogTeachers({ [currentUser]: true });
       setChatRecipient('전체');
       setChatVisibilityFilter('전체');
+      setChatAuthorFilter('전체');
+      setChatSearchQuery('');
       setTtIsDraftMode(false);
     }
   }, [currentUser]);
@@ -1014,7 +1018,7 @@ export default function App() {
         clearTimeout(timerId);
       };
     }
-  }, [notices, staffChats, noticeFilter, chatVisibilityFilter, activeTab, currentUser, loading]);
+  }, [notices, staffChats, noticeFilter, chatVisibilityFilter, chatAuthorFilter, chatSearchQuery, activeTab, currentUser, loading]);
 
   const isDraftTimetableActive = isDirector && ttIsDraftMode;
   const activeTimetableCollection = isDraftTimetableActive ? DRAFT_TIMETABLE_COLLECTION : TIMETABLE_COLLECTION;
@@ -2692,11 +2696,27 @@ export default function App() {
   );
 
   const displayedStaffChats = useMemo(() => {
-    if (chatVisibilityFilter === '비밀') {
-      return visibleStaffChats.filter(msg => Boolean((msg.recipient || '').trim() && msg.recipient !== '전체'));
-    }
-    return visibleStaffChats;
-  }, [visibleStaffChats, chatVisibilityFilter]);
+    const q = chatSearchQuery.trim().toLowerCase();
+    return visibleStaffChats.filter(msg => {
+      if (chatVisibilityFilter === '비밀') {
+        const isSecret = Boolean((msg.recipient || '').trim() && msg.recipient !== '전체');
+        if (!isSecret) return false;
+      }
+      if (chatAuthorFilter !== '전체' && msg.author !== chatAuthorFilter) {
+        return false;
+      }
+      if (q) {
+        const inContent = (msg.content || '').toLowerCase().includes(q);
+        const inTag = (msg.tag || '').toLowerCase().includes(q);
+        const inAuthor = (msg.author || '').toLowerCase().includes(q);
+        const inReplies = (msg.replies || []).some(
+          rep => (rep.content || '').toLowerCase().includes(q) || (rep.author || '').toLowerCase().includes(q)
+        );
+        if (!inContent && !inTag && !inAuthor && !inReplies) return false;
+      }
+      return true;
+    });
+  }, [visibleStaffChats, chatVisibilityFilter, chatAuthorFilter, chatSearchQuery]);
 
   const getMakeupHomeroomTeacher = (item) => {
     const cleanName = (item.studentName || '').trim();
@@ -3560,10 +3580,88 @@ export default function App() {
                   </div>
                 </div>
 
+                <div className="px-3 py-2.5 bg-white border-b border-slate-200 space-y-2">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className="text-[11px] font-bold text-slate-400 mr-0.5 shrink-0">작성자:</span>
+                    <button
+                      type="button"
+                      onClick={() => setChatAuthorFilter('전체')}
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
+                        chatAuthorFilter === '전체'
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      전체
+                    </button>
+                    {MAKEUP_TEACHER_ORDER.map(t => {
+                      const active = chatAuthorFilter === t;
+                      const cardTheme = getStaffCardTheme(t);
+                      const badgeTheme = getStaffTheme(t);
+                      return (
+                        <button
+                          key={`chat_af_${t}`}
+                          type="button"
+                          onClick={() => setChatAuthorFilter(active ? '전체' : t)}
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
+                            active ? cardTheme.activeBtn : `${badgeTheme.badge} hover:opacity-85`
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="채팅 내용 · 답글 · 학생 이름 검색..."
+                        value={chatSearchQuery}
+                        onChange={(e) => setChatSearchQuery(e.target.value)}
+                        className="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:outline-none focus:border-indigo-500"
+                      />
+                      {chatSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setChatSearchQuery('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                          title="검색어 지우기"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {(chatAuthorFilter !== '전체' || chatSearchQuery.trim() || chatVisibilityFilter === '비밀') && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] font-extrabold text-indigo-700 whitespace-nowrap">
+                          {displayedStaffChats.length}건
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatAuthorFilter('전체');
+                            setChatSearchQuery('');
+                            setChatVisibilityFilter('전체');
+                          }}
+                          className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-600 whitespace-nowrap"
+                        >
+                          초기화
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 <div ref={staffChatContainerRef} className="p-4 bg-[#e9eef5] h-[440px] overflow-y-auto space-y-3.5">
                   {displayedStaffChats.length === 0 ? (
                     <div className="text-center py-20 text-slate-500 text-xs">
-                      {chatVisibilityFilter === '비밀'
+                      {chatSearchQuery.trim()
+                        ? `'${chatSearchQuery.trim()}' 검색 결과가 없습니다.`
+                        : chatAuthorFilter !== '전체'
+                        ? `${chatAuthorFilter} 선생님이 작성한 메시지가 없습니다.`
+                        : chatVisibilityFilter === '비밀'
                         ? '아직 주고받은 비밀 메시지가 없습니다. 아래에서 비밀 대상을 선택해 메시지를 보내보세요.'
                         : '새 교재 배정, 교재 완료, 학생 결석 등 전달할 내용을 자유롭게 적어주세요.'}
                     </div>
@@ -3585,7 +3683,14 @@ export default function App() {
                           {showDateDivider && renderDateDivider(msg.createdAt, 'chat_div')}
                           <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
                             <div className="flex items-center gap-1.5 mb-1 px-1 flex-wrap">
-                              <span className="text-xs font-extrabold text-slate-800">{msg.author}</span>
+                              <button
+                                type="button"
+                                onClick={() => setChatAuthorFilter(chatAuthorFilter === msg.author ? '전체' : msg.author)}
+                                title={chatAuthorFilter === msg.author ? '전체 메시지 보기' : `${msg.author} 글만 모아보기`}
+                                className="text-xs font-extrabold text-slate-800 hover:text-indigo-700 hover:underline cursor-pointer"
+                              >
+                                {msg.author}
+                              </button>
                               {isSecret && (
                                 <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-600 text-white shadow-2xs">
                                   <Lock className="w-2.5 h-2.5" />
