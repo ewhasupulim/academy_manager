@@ -260,8 +260,188 @@ const textContainsTimetableStudent = (text, studentName, grade, hasHomonym = fal
   return false;
 };
 
-const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
-const MAKEUP_TEACHER_ORDER = ['원장', '문세영T', '최유민T', '박수민T', '임옥선T'];
+const STAFF_COLOR_PALETTES = [
+  {
+    key: 'sky',
+    label: '하늘',
+    swatch: 'bg-sky-500',
+    bubble: 'bg-sky-200/90 text-slate-900 border-sky-300',
+    badge: 'bg-sky-100 text-sky-900 border-sky-300',
+    card: 'bg-sky-50/90 border-sky-300 hover:border-sky-400',
+    divider: 'border-sky-200/80',
+    activeBtn: 'bg-sky-600 text-white shadow-2xs',
+    classIdle: 'bg-sky-100/90 text-sky-900 border-sky-300 hover:bg-sky-200/80',
+    classActive: 'bg-sky-600 text-white border-sky-700 ring-2 ring-sky-300 shadow-xs'
+  },
+  {
+    key: 'pink',
+    label: '분홍',
+    swatch: 'bg-pink-500',
+    bubble: 'bg-pink-200/85 text-slate-900 border-pink-300',
+    badge: 'bg-pink-100 text-pink-900 border-pink-300',
+    card: 'bg-pink-50/90 border-pink-300 hover:border-pink-400',
+    divider: 'border-pink-200/80',
+    activeBtn: 'bg-pink-600 text-white shadow-2xs',
+    classIdle: 'bg-pink-100/90 text-pink-900 border-pink-300 hover:bg-pink-200/80',
+    classActive: 'bg-pink-600 text-white border-pink-700 ring-2 ring-pink-300 shadow-xs'
+  },
+  {
+    key: 'purple',
+    label: '보라',
+    swatch: 'bg-purple-500',
+    bubble: 'bg-purple-200/85 text-slate-900 border-purple-300',
+    badge: 'bg-purple-100 text-purple-900 border-purple-300',
+    card: 'bg-purple-50/90 border-purple-300 hover:border-purple-400',
+    divider: 'border-purple-200/80',
+    activeBtn: 'bg-purple-600 text-white shadow-2xs',
+    classIdle: 'bg-purple-100/90 text-purple-900 border-purple-300 hover:bg-purple-200/80',
+    classActive: 'bg-purple-600 text-white border-purple-700 ring-2 ring-purple-300 shadow-xs'
+  },
+  {
+    key: 'emerald',
+    label: '초록',
+    swatch: 'bg-emerald-500',
+    bubble: 'bg-emerald-200/85 text-slate-900 border-emerald-300',
+    badge: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    card: 'bg-emerald-50/90 border-emerald-300 hover:border-emerald-400',
+    divider: 'border-emerald-200/80',
+    activeBtn: 'bg-emerald-600 text-white shadow-2xs',
+    classIdle: 'bg-emerald-100/90 text-emerald-900 border-emerald-300 hover:bg-emerald-200/80',
+    classActive: 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-300 shadow-xs'
+  },
+  {
+    key: 'amber',
+    label: '노랑',
+    swatch: 'bg-amber-500',
+    bubble: 'bg-amber-200/85 text-slate-900 border-amber-300',
+    badge: 'bg-amber-100 text-amber-900 border-amber-300',
+    card: 'bg-amber-50/90 border-amber-300 hover:border-amber-400',
+    divider: 'border-amber-200/80',
+    activeBtn: 'bg-amber-500 text-white shadow-2xs',
+    classIdle: 'bg-amber-100/90 text-amber-950 border-amber-300 hover:bg-amber-200/80',
+    classActive: 'bg-amber-500 text-white border-amber-600 ring-2 ring-amber-300 shadow-xs'
+  },
+  {
+    key: 'teal',
+    label: '민트',
+    swatch: 'bg-teal-500',
+    bubble: 'bg-teal-200/85 text-slate-900 border-teal-300',
+    badge: 'bg-teal-100 text-teal-900 border-teal-300',
+    card: 'bg-teal-50/90 border-teal-300 hover:border-teal-400',
+    divider: 'border-teal-200/80',
+    activeBtn: 'bg-teal-600 text-white shadow-2xs',
+    classIdle: 'bg-teal-100/90 text-teal-900 border-teal-300 hover:bg-teal-200/80',
+    classActive: 'bg-teal-600 text-white border-teal-700 ring-2 ring-teal-300 shadow-xs'
+  },
+  {
+    key: 'orange',
+    label: '살구',
+    swatch: 'bg-orange-500',
+    bubble: 'bg-orange-200/85 text-slate-900 border-orange-300',
+    badge: 'bg-orange-100 text-orange-900 border-orange-300',
+    card: 'bg-orange-50/90 border-orange-300 hover:border-orange-400',
+    divider: 'border-orange-200/80',
+    activeBtn: 'bg-orange-500 text-white shadow-2xs',
+    classIdle: 'bg-orange-100/90 text-orange-950 border-orange-300 hover:bg-orange-200/80',
+    classActive: 'bg-orange-500 text-white border-orange-600 ring-2 ring-orange-300 shadow-xs'
+  },
+  {
+    key: 'indigo',
+    label: '남색',
+    swatch: 'bg-indigo-500',
+    bubble: 'bg-indigo-200/85 text-slate-900 border-indigo-300',
+    badge: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+    card: 'bg-indigo-50/90 border-indigo-300 hover:border-indigo-400',
+    divider: 'border-indigo-200/80',
+    activeBtn: 'bg-indigo-600 text-white shadow-2xs',
+    classIdle: 'bg-indigo-100/90 text-indigo-900 border-indigo-300 hover:bg-indigo-200/80',
+    classActive: 'bg-indigo-600 text-white border-indigo-700 ring-2 ring-indigo-300 shadow-xs'
+  },
+  {
+    key: 'rose',
+    label: '코랄',
+    swatch: 'bg-rose-500',
+    bubble: 'bg-rose-200/85 text-slate-900 border-rose-300',
+    badge: 'bg-rose-100 text-rose-900 border-rose-300',
+    card: 'bg-rose-50/90 border-rose-300 hover:border-rose-400',
+    divider: 'border-rose-200/80',
+    activeBtn: 'bg-rose-600 text-white shadow-2xs',
+    classIdle: 'bg-rose-100/90 text-rose-900 border-rose-300 hover:bg-rose-200/80',
+    classActive: 'bg-rose-600 text-white border-rose-700 ring-2 ring-rose-300 shadow-xs'
+  },
+  {
+    key: 'lime',
+    label: '연두',
+    swatch: 'bg-lime-500',
+    bubble: 'bg-lime-200/85 text-slate-900 border-lime-300',
+    badge: 'bg-lime-100 text-lime-900 border-lime-300',
+    card: 'bg-lime-50/90 border-lime-300 hover:border-lime-400',
+    divider: 'border-lime-200/80',
+    activeBtn: 'bg-lime-600 text-white shadow-2xs',
+    classIdle: 'bg-lime-100/90 text-lime-950 border-lime-300 hover:bg-lime-200/80',
+    classActive: 'bg-lime-600 text-white border-lime-700 ring-2 ring-lime-300 shadow-xs'
+  }
+];
+
+const STAFF_PALETTE_MAP = Object.fromEntries(STAFF_COLOR_PALETTES.map(p => [p.key, p]));
+
+const DEFAULT_STAFF_PROFILES = [
+  { name: '원장', role: 'director', color: 'sky', active: true, pin: '' },
+  { name: '문세영T', role: 'teacher', color: 'pink', active: true, pin: '' },
+  { name: '최유민T', role: 'teacher', color: 'purple', active: true, pin: '' },
+  { name: '박수민T', role: 'teacher', color: 'emerald', active: true, pin: '' },
+  { name: '임옥선T', role: 'teacher', color: 'amber', active: true, pin: '' }
+];
+
+const DEFAULT_STAFF_COLOR_BY_NAME = Object.fromEntries(DEFAULT_STAFF_PROFILES.map(p => [p.name, p.color]));
+
+const normalizeStaffProfiles = (rawList) => {
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    return DEFAULT_STAFF_PROFILES.map(p => ({ ...p }));
+  }
+  const seen = new Set();
+  const normalized = [];
+  rawList.forEach((item, idx) => {
+    const name = String(item?.name || '').trim();
+    if (!name || seen.has(name)) return;
+    seen.add(name);
+    const isDir = name === '원장';
+    const rawColor = item?.color;
+    const validColor = STAFF_PALETTE_MAP[rawColor]
+      ? rawColor
+      : (DEFAULT_STAFF_COLOR_BY_NAME[name] || STAFF_COLOR_PALETTES[idx % STAFF_COLOR_PALETTES.length].key);
+    normalized.push({
+      name,
+      role: isDir ? 'director' : 'teacher',
+      color: validColor,
+      active: isDir ? true : item?.active !== false,
+      pin: isDir ? '' : String(item?.pin || '').trim(),
+      createdAt: item?.createdAt || 0,
+      retiredAt: item?.retiredAt || 0
+    });
+  });
+  const dirIndex = normalized.findIndex(p => p.name === '원장');
+  if (dirIndex === -1) {
+    normalized.unshift({ name: '원장', role: 'director', color: 'sky', active: true, pin: '' });
+  } else if (dirIndex > 0) {
+    const [dirItem] = normalized.splice(dirIndex, 1);
+    normalized.unshift(dirItem);
+  }
+  return normalized;
+};
+
+const NEUTRAL_STAFF_CHAT_THEME = {
+  bubble: 'bg-slate-200/85 text-slate-900 border-slate-300',
+  badge: 'bg-slate-100 text-slate-800 border-slate-300'
+};
+
+const NEUTRAL_STAFF_CARD_THEME = {
+  card: 'bg-white border-slate-200 hover:border-indigo-300',
+  divider: 'border-slate-100',
+  activeBtn: 'bg-indigo-600 text-white shadow-2xs',
+  classIdle: 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100',
+  classActive: 'bg-slate-800 text-white border-slate-900 ring-2 ring-slate-300 shadow-xs'
+};
 
 const HOMEWORK_MARKS = [
   {
@@ -286,82 +466,6 @@ const HOMEWORK_MARKS = [
     badgeClass: 'bg-rose-50 text-rose-800 border-rose-200'
   }
 ];
-
-const STAFF_CHAT_THEMES = {
-  '원장': {
-    bubble: 'bg-sky-200/90 text-slate-900 border-sky-300',
-    badge: 'bg-sky-100 text-sky-900 border-sky-300'
-  },
-  '문세영T': {
-    bubble: 'bg-pink-200/85 text-slate-900 border-pink-300',
-    badge: 'bg-pink-100 text-pink-900 border-pink-300'
-  },
-  '박수민T': {
-    bubble: 'bg-emerald-200/85 text-slate-900 border-emerald-300',
-    badge: 'bg-emerald-100 text-emerald-900 border-emerald-300'
-  },
-  '최유민T': {
-    bubble: 'bg-purple-200/85 text-slate-900 border-purple-300',
-    badge: 'bg-purple-100 text-purple-900 border-purple-300'
-  },
-  '임옥선T': {
-    bubble: 'bg-amber-200/85 text-slate-900 border-amber-300',
-    badge: 'bg-amber-100 text-amber-900 border-amber-300'
-  }
-};
-
-const getStaffTheme = (staffName) =>
-  STAFF_CHAT_THEMES[staffName] || {
-    bubble: 'bg-slate-200/85 text-slate-900 border-slate-300',
-    badge: 'bg-slate-100 text-slate-800 border-slate-300'
-  };
-
-const STAFF_CARD_THEMES = {
-  '원장': {
-    card: 'bg-sky-50/90 border-sky-300 hover:border-sky-400',
-    divider: 'border-sky-200/80',
-    activeBtn: 'bg-sky-600 text-white shadow-2xs',
-    classIdle: 'bg-sky-100/90 text-sky-900 border-sky-300 hover:bg-sky-200/80',
-    classActive: 'bg-sky-600 text-white border-sky-700 ring-2 ring-sky-300 shadow-xs'
-  },
-  '문세영T': {
-    card: 'bg-pink-50/90 border-pink-300 hover:border-pink-400',
-    divider: 'border-pink-200/80',
-    activeBtn: 'bg-pink-600 text-white shadow-2xs',
-    classIdle: 'bg-pink-100/90 text-pink-900 border-pink-300 hover:bg-pink-200/80',
-    classActive: 'bg-pink-600 text-white border-pink-700 ring-2 ring-pink-300 shadow-xs'
-  },
-  '최유민T': {
-    card: 'bg-purple-50/90 border-purple-300 hover:border-purple-400',
-    divider: 'border-purple-200/80',
-    activeBtn: 'bg-purple-600 text-white shadow-2xs',
-    classIdle: 'bg-purple-100/90 text-purple-900 border-purple-300 hover:bg-purple-200/80',
-    classActive: 'bg-purple-600 text-white border-purple-700 ring-2 ring-purple-300 shadow-xs'
-  },
-  '박수민T': {
-    card: 'bg-emerald-50/90 border-emerald-300 hover:border-emerald-400',
-    divider: 'border-emerald-200/80',
-    activeBtn: 'bg-emerald-600 text-white shadow-2xs',
-    classIdle: 'bg-emerald-100/90 text-emerald-900 border-emerald-300 hover:bg-emerald-200/80',
-    classActive: 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-300 shadow-xs'
-  },
-  '임옥선T': {
-    card: 'bg-amber-50/90 border-amber-300 hover:border-amber-400',
-    divider: 'border-amber-200/80',
-    activeBtn: 'bg-amber-500 text-white shadow-2xs',
-    classIdle: 'bg-amber-100/90 text-amber-950 border-amber-300 hover:bg-amber-200/80',
-    classActive: 'bg-amber-500 text-white border-amber-600 ring-2 ring-amber-300 shadow-xs'
-  }
-};
-
-const getStaffCardTheme = (staffName) =>
-  STAFF_CARD_THEMES[staffName] || {
-    card: 'bg-white border-slate-200 hover:border-indigo-300',
-    divider: 'border-slate-100',
-    activeBtn: 'bg-indigo-600 text-white shadow-2xs',
-    classIdle: 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100',
-    classActive: 'bg-slate-800 text-white border-slate-900 ring-2 ring-slate-300 shadow-xs'
-  };
 
 const CLASS_BOX_THEMES = [
   {
@@ -715,11 +819,74 @@ export default function App() {
   const [pinInput, setPinInput] = useState('');
   const [loginError, setLoginError] = useState('');
   const [pins, setPins] = useState({ directorPin: '0000', teacherPin: '1111' });
+  const [staffProfiles, setStaffProfiles] = useState(() => DEFAULT_STAFF_PROFILES.map(p => ({ ...p })));
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [showPinModal, setShowPinModal] = useState(false);
   const [newDirectorPin, setNewDirectorPin] = useState('');
   const [newTeacherPin, setNewTeacherPin] = useState('');
+  const [showStaffModal, setShowStaffModal] = useState(false);
+  const [staffModalTab, setStaffModalTab] = useState('active');
+  const [newStaffName, setNewStaffName] = useState('');
+  const [newStaffColor, setNewStaffColor] = useState('teal');
+  const [newStaffPin, setNewStaffPin] = useState('');
+  const [newStaffLinkDraft, setNewStaffLinkDraft] = useState('');
+  const [editingStaffPinName, setEditingStaffPinName] = useState('');
+  const [editingStaffPinValue, setEditingStaffPinValue] = useState('');
+  const [editingStaffColorName, setEditingStaffColorName] = useState('');
+  const [handoverFromTeacher, setHandoverFromTeacher] = useState('');
+  const [handoverToTeacher, setHandoverToTeacher] = useState('');
+  const [handoverIncludeStudents, setHandoverIncludeStudents] = useState(true);
+  const [handoverIncludeMakeups, setHandoverIncludeMakeups] = useState(true);
+  const [handoverIncludeWaitlist, setHandoverIncludeWaitlist] = useState(true);
+  const [handoverBusy, setHandoverBusy] = useState(false);
 
   const isDirector = currentUser === '원장';
+
+  const activeStaffProfiles = useMemo(
+    () => staffProfiles.filter(p => p.active !== false),
+    [staffProfiles]
+  );
+  const retiredStaffProfiles = useMemo(
+    () => staffProfiles.filter(p => p.active === false && p.name !== '원장'),
+    [staffProfiles]
+  );
+  const activeStaffNames = useMemo(
+    () => activeStaffProfiles.map(p => p.name),
+    [activeStaffProfiles]
+  );
+  const retiredStaffNameSet = useMemo(
+    () => new Set(retiredStaffProfiles.map(p => p.name)),
+    [retiredStaffProfiles]
+  );
+  const staffProfileMap = useMemo(() => {
+    const map = new Map();
+    staffProfiles.forEach(p => map.set(p.name, p));
+    return map;
+  }, [staffProfiles]);
+
+  const getStaffTheme = (staffName) => {
+    const profile = staffProfileMap.get(staffName);
+    const colorKey = profile?.color || DEFAULT_STAFF_COLOR_BY_NAME[staffName];
+    const pal = STAFF_PALETTE_MAP[colorKey];
+    if (pal) return { bubble: pal.bubble, badge: pal.badge };
+    return NEUTRAL_STAFF_CHAT_THEME;
+  };
+
+  const getStaffCardTheme = (staffName) => {
+    const profile = staffProfileMap.get(staffName);
+    const colorKey = profile?.color || DEFAULT_STAFF_COLOR_BY_NAME[staffName];
+    const pal = STAFF_PALETTE_MAP[colorKey];
+    if (pal) {
+      return {
+        card: pal.card,
+        divider: pal.divider,
+        activeBtn: pal.activeBtn,
+        classIdle: pal.classIdle,
+        classActive: pal.classActive
+      };
+    }
+    return NEUTRAL_STAFF_CARD_THEME;
+  };
 
   const [records, setRecords] = useState([]);
   const [dailyLogs, setDailyLogs] = useState([]);
@@ -895,10 +1062,30 @@ export default function App() {
           directorPin: data.directorPin || '0000',
           teacherPin: data.teacherPin || '1111'
         });
+        setStaffProfiles(normalizeStaffProfiles(data.staffProfiles));
+      } else {
+        setStaffProfiles(DEFAULT_STAFF_PROFILES.map(p => ({ ...p })));
       }
-    }, () => {});
+      setSettingsLoaded(true);
+    }, () => setSettingsLoaded(true));
     return () => unsub();
   }, []);
+
+  useEffect(() => {
+    if (!activeStaffNames.includes(selectedLoginUser)) {
+      setSelectedLoginUser('원장');
+    }
+  }, [activeStaffNames, selectedLoginUser]);
+
+  useEffect(() => {
+    if (!settingsLoaded || !currentUser || currentUser === '원장') return;
+    if (!activeStaffNames.includes(currentUser)) {
+      sessionStorage.removeItem('academy_user');
+      setCurrentUser('');
+      setPinInput('');
+      setLoginError('퇴직(비활성) 처리된 계정입니다. 원장님께 문의해 주세요.');
+    }
+  }, [settingsLoaded, currentUser, activeStaffNames]);
 
   useEffect(() => {
     if (currentUser) {
@@ -1068,12 +1255,12 @@ export default function App() {
 
   const prospectiveDraftTeachers = useMemo(() => {
     return Object.entries(draftTimetables)
-      .filter(([key]) => !MAKEUP_TEACHER_ORDER.includes(key))
+      .filter(([key]) => !activeStaffNames.includes(key) && !retiredStaffNameSet.has(key))
       .sort((a, b) => (a[1]?.createdAt || 0) - (b[1]?.createdAt || 0) || a[0].localeCompare(b[0], 'ko'))
       .map(([key]) => key);
-  }, [draftTimetables]);
+  }, [draftTimetables, activeStaffNames, retiredStaffNameSet]);
 
-  const isProspectiveTtSelected = isDraftTimetableActive && !MAKEUP_TEACHER_ORDER.includes(ttTeacher);
+  const isProspectiveTtSelected = isDraftTimetableActive && !activeStaffNames.includes(ttTeacher);
 
   const defaultTimetableTitle = useMemo(() => {
     const yy = String(new Date().getFullYear()).slice(2);
@@ -1092,7 +1279,14 @@ export default function App() {
 
   const handleLogin = (e) => {
     e.preventDefault();
-    const expectedPin = selectedLoginUser === '원장' ? pins.directorPin : pins.teacherPin;
+    if (!activeStaffNames.includes(selectedLoginUser)) {
+      setLoginError('비활성(퇴직) 계정은 접속할 수 없습니다.');
+      return;
+    }
+    const profile = staffProfileMap.get(selectedLoginUser);
+    const expectedPin = selectedLoginUser === '원장'
+      ? pins.directorPin
+      : ((profile?.pin || '').trim() || pins.teacherPin);
     if (pinInput.trim() === expectedPin) {
       sessionStorage.setItem('academy_user', selectedLoginUser);
       setCurrentUser(selectedLoginUser);
@@ -1106,6 +1300,7 @@ export default function App() {
   const handleLogout = () => {
     birthdayPopupShownRef.current = '';
     setShowBirthdayPopup(false);
+    setShowStaffModal(false);
     setTtIsDraftMode(false);
     setShowTtPlacementSummary(false);
     sessionStorage.removeItem('academy_user');
@@ -1123,6 +1318,141 @@ export default function App() {
     setNewDirectorPin('');
     setNewTeacherPin('');
     showToast('비밀번호가 변경되었습니다.');
+  };
+
+  const saveStaffProfilesToDb = async (nextProfiles) => {
+    const cleaned = normalizeStaffProfiles(nextProfiles).map(p => ({
+      name: p.name,
+      role: p.role,
+      color: p.color,
+      active: p.active,
+      pin: p.pin || '',
+      createdAt: p.createdAt || 0,
+      retiredAt: p.retiredAt || 0
+    }));
+    await setDoc(SETTINGS_DOC, { staffProfiles: cleaned }, { merge: true });
+  };
+
+  const pickNextUnusedStaffColor = (profiles) => {
+    const used = new Set(profiles.filter(p => p.active !== false).map(p => p.color));
+    const unused = STAFF_COLOR_PALETTES.find(pal => !used.has(pal.key));
+    return unused ? unused.key : STAFF_COLOR_PALETTES[profiles.length % STAFF_COLOR_PALETTES.length].key;
+  };
+
+  const openStaffManageModal = (initialTab = 'active') => {
+    if (!isDirector) return;
+    setStaffModalTab(initialTab);
+    setNewStaffName('');
+    setNewStaffColor(pickNextUnusedStaffColor(staffProfiles));
+    setNewStaffPin('');
+    setNewStaffLinkDraft('');
+    setEditingStaffPinName('');
+    setEditingStaffPinValue('');
+    setEditingStaffColorName('');
+    setShowStaffModal(true);
+  };
+
+  const handleAddStaff = async (e) => {
+    e.preventDefault();
+    if (!isDirector) return;
+    const cleanName = newStaffName.trim().replace(/[\/]/g, '');
+    if (!cleanName) {
+      alert('선생님 이름을 입력해 주세요. (예: 김지현T)');
+      return;
+    }
+    const existing = staffProfiles.find(p => p.name === cleanName);
+    if (existing) {
+      if (existing.active === false) {
+        alert(`'${cleanName}' 선생님은 퇴직 목록에 있습니다. '퇴직 선생님' 탭에서 [재직 복구]를 눌러 주세요.`);
+      } else {
+        alert(`'${cleanName}' 선생님이 이미 등록되어 있습니다.`);
+      }
+      return;
+    }
+    const newProfile = {
+      name: cleanName,
+      role: 'teacher',
+      color: STAFF_PALETTE_MAP[newStaffColor] ? newStaffColor : 'teal',
+      active: true,
+      pin: newStaffPin.trim(),
+      createdAt: Date.now(),
+      retiredAt: 0
+    };
+    const nextProfiles = [...staffProfiles, newProfile];
+    await saveStaffProfilesToDb(nextProfiles);
+
+    if (newStaffLinkDraft && draftTimetables[newStaffLinkDraft]) {
+      const oldDoc = draftTimetables[newStaffLinkDraft];
+      const nextTitle = (oldDoc.title || '').includes(newStaffLinkDraft)
+        ? oldDoc.title.replace(newStaffLinkDraft, cleanName)
+        : (oldDoc.title || `예비 (${cleanName})`);
+      await setDoc(doc(db, DRAFT_TIMETABLE_COLLECTION, cleanName), {
+        ...oldDoc,
+        title: nextTitle,
+        isProspective: false,
+        updatedAt: Date.now()
+      });
+      await deleteDoc(doc(db, DRAFT_TIMETABLE_COLLECTION, newStaffLinkDraft));
+    }
+
+    setNewStaffName('');
+    setNewStaffPin('');
+    setNewStaffLinkDraft('');
+    setNewStaffColor(pickNextUnusedStaffColor(nextProfiles));
+    showToast(
+      newStaffLinkDraft
+        ? `[${cleanName}] 선생님이 추가되고 [${newStaffLinkDraft}] 예비 시간표가 연결되었습니다.`
+        : `[${cleanName}] 선생님이 추가되었습니다.`
+    );
+  };
+
+  const handleMoveStaffOrder = async (staffName, direction) => {
+    if (!isDirector || staffName === '원장') return;
+    const activeList = staffProfiles.filter(p => p.active !== false);
+    const retiredList = staffProfiles.filter(p => p.active === false);
+    const idx = activeList.findIndex(p => p.name === staffName);
+    if (idx <= 0) return;
+    const targetIdx = idx + direction;
+    if (targetIdx < 1 || targetIdx >= activeList.length) return;
+    const reordered = [...activeList];
+    [reordered[idx], reordered[targetIdx]] = [reordered[targetIdx], reordered[idx]];
+    await saveStaffProfilesToDb([...reordered, ...retiredList]);
+    showToast(`[${staffName}] 표시 순서가 변경되었습니다.`);
+  };
+
+  const handleChangeStaffColor = async (staffName, colorKey) => {
+    if (!isDirector || !STAFF_PALETTE_MAP[colorKey]) return;
+    const nextProfiles = staffProfiles.map(p =>
+      p.name === staffName ? { ...p, color: colorKey } : p
+    );
+    await saveStaffProfilesToDb(nextProfiles);
+    setEditingStaffColorName('');
+    showToast(`[${staffName}] 색상이 '${STAFF_PALETTE_MAP[colorKey].label}'으로 변경되었습니다.`);
+  };
+
+  const handleSaveStaffPin = async (staffName, pinVal) => {
+    if (!isDirector || staffName === '원장') return;
+    const cleanedPin = String(pinVal || '').trim();
+    const nextProfiles = staffProfiles.map(p =>
+      p.name === staffName ? { ...p, pin: cleanedPin } : p
+    );
+    await saveStaffProfilesToDb(nextProfiles);
+    setEditingStaffPinName('');
+    setEditingStaffPinValue('');
+    showToast(
+      cleanedPin
+        ? `[${staffName}] 개별 비밀번호가 설정되었습니다.`
+        : `[${staffName}] 공용 비밀번호 사용으로 전환되었습니다.`
+    );
+  };
+
+  const handleRestoreStaff = async (staffName) => {
+    if (!isDirector || staffName === '원장') return;
+    const nextProfiles = staffProfiles.map(p =>
+      p.name === staffName ? { ...p, active: true, retiredAt: 0 } : p
+    );
+    await saveStaffProfilesToDb(nextProfiles);
+    showToast(`[${staffName}] 선생님이 재직 상태로 복구되었습니다.`);
   };
 
   const handleSaveWaitlistStudent = async (e) => {
@@ -1300,7 +1630,7 @@ export default function App() {
       alert('예정 선생님 이름을 입력해 주세요.');
       return;
     }
-    if (MAKEUP_TEACHER_ORDER.includes(cleanName) || draftTimetables[cleanName]) {
+    if (activeStaffNames.includes(cleanName) || draftTimetables[cleanName]) {
       alert(`'${cleanName}' 시간표가 이미 존재합니다. 다른 이름을 입력해 주세요.`);
       return;
     }
@@ -1328,7 +1658,7 @@ export default function App() {
       setIsRenamingProspectiveTt(false);
       return;
     }
-    if (MAKEUP_TEACHER_ORDER.includes(newName) || draftTimetables[newName]) {
+    if (activeStaffNames.includes(newName) || draftTimetables[newName]) {
       alert(`'${newName}' 시간표가 이미 존재합니다.`);
       return;
     }
@@ -1370,7 +1700,7 @@ export default function App() {
     setShowBlockStudentPicker(true);
     setBlockPickerSearch('');
     setBlockPickerOnlyUnplaced(false);
-    setExpandedTtPickerGroups(MAKEUP_TEACHER_ORDER.includes(ttTeacher) ? { [ttTeacher]: true } : { '대기학생': true });
+    setExpandedTtPickerGroups(activeStaffNames.includes(ttTeacher) ? { [ttTeacher]: true } : { '대기학생': true });
     setShowBlockModal(true);
   };
 
@@ -1385,7 +1715,7 @@ export default function App() {
     setShowBlockStudentPicker(true);
     setBlockPickerSearch('');
     setBlockPickerOnlyUnplaced(false);
-    setExpandedTtPickerGroups(MAKEUP_TEACHER_ORDER.includes(ttTeacher) ? { [ttTeacher]: true } : { '대기학생': true });
+    setExpandedTtPickerGroups(activeStaffNames.includes(ttTeacher) ? { [ttTeacher]: true } : { '대기학생': true });
     setShowBlockModal(true);
   };
 
@@ -1738,6 +2068,157 @@ export default function App() {
     return Array.from(map.values()).sort((a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName));
   }, [records, dailyLogs, studentTeachers]);
 
+  const staffWorkloadStats = useMemo(() => {
+    const map = {};
+    const ensure = (name) => {
+      if (!name) return null;
+      if (!map[name]) {
+        map[name] = { students: [], pendingMakeups: [], waitlistItems: [], logCount: 0 };
+      }
+      return map[name];
+    };
+    staffProfiles.forEach(p => ensure(p.name));
+    allRosterStudents.forEach(stu => {
+      if (stu.assignedTeacher) {
+        ensure(stu.assignedTeacher).students.push(stu);
+      }
+    });
+    makeups.forEach(m => {
+      if (m.status !== 'completed' && m.makeupTeacher) {
+        ensure(m.makeupTeacher).pendingMakeups.push(m);
+      }
+    });
+    waitlist.forEach(w => {
+      if (w.expectedTeacher) {
+        ensure(w.expectedTeacher).waitlistItems.push(w);
+      }
+    });
+    dailyLogs.forEach(l => {
+      if (l.teacher) {
+        ensure(l.teacher).logCount += 1;
+      }
+    });
+    return map;
+  }, [staffProfiles, allRosterStudents, makeups, waitlist, dailyLogs]);
+
+  const handleRetireStaff = async (staffName) => {
+    if (!isDirector || staffName === '원장') return;
+    const stats = staffWorkloadStats[staffName] || { students: [], pendingMakeups: [], waitlistItems: [] };
+    const stuCnt = stats.students.length;
+    const mkCnt = stats.pendingMakeups.length;
+    const wlCnt = stats.waitlistItems.length;
+    const remainSummary = (stuCnt + mkCnt + wlCnt) > 0
+      ? `\n\n⚠️ 현재 담당 학생 ${stuCnt}명 / 미완료 보강 ${mkCnt}건 / 대기학생 ${wlCnt}명이 연결되어 있습니다.\n퇴직 처리 후 바로 '학생 일괄 인수인계' 탭에서 다른 선생님께 한 번에 옮기실 수 있습니다.`
+      : '';
+    const ok = window.confirm(
+      `[${staffName}] 선생님을 퇴직 처리하시겠습니까?\n\n• 로그인 화면, 시간표, 결석·보강, 담임 선택 목록에서 즉시 숨겨집니다.\n• 과거 수업일지·채팅 기록은 삭제되지 않고 안전하게 보존됩니다.${remainSummary}`
+    );
+    if (!ok) return;
+
+    const nextProfiles = staffProfiles.map(p =>
+      p.name === staffName ? { ...p, active: false, retiredAt: Date.now() } : p
+    );
+    await saveStaffProfilesToDb(nextProfiles);
+
+    if (ttTeacher === staffName) setTtTeacher('원장');
+    if (logTeacher === staffName) setLogTeacher('원장');
+    if (absMakeupTeacher === staffName) setAbsMakeupTeacher('원장');
+    if (chatRecipient === staffName) setChatRecipient('전체');
+    if (makeupTeacherFilter === staffName) setMakeupTeacherFilter('전체');
+
+    if (stuCnt + mkCnt + wlCnt > 0) {
+      setHandoverFromTeacher(staffName);
+      const nextActiveTarget = nextProfiles.find(p => p.active !== false && p.name !== staffName && p.name !== '원장')?.name || '원장';
+      setHandoverToTeacher(nextActiveTarget);
+      setStaffModalTab('handover');
+      showToast(`[${staffName}] 퇴직 처리 완료 · 학생 일괄 인수인계 탭으로 이동했습니다.`);
+    } else {
+      showToast(`[${staffName}] 선생님이 퇴직 처리되었습니다. (과거 기록은 보존됩니다)`);
+    }
+  };
+
+  const handleBulkHandoverStudents = async (e) => {
+    e.preventDefault();
+    if (!isDirector || handoverBusy) return;
+    const fromT = handoverFromTeacher;
+    const toT = handoverToTeacher;
+    if (!fromT || !toT) {
+      alert('보내는 선생님과 인수받을 선생님을 모두 선택해 주세요.');
+      return;
+    }
+    if (fromT === toT) {
+      alert('보내는 선생님과 인수받을 선생님이 같습니다.');
+      return;
+    }
+    const stats = staffWorkloadStats[fromT] || { students: [], pendingMakeups: [], waitlistItems: [] };
+    const targetStudents = handoverIncludeStudents ? stats.students : [];
+    const targetMakeups = handoverIncludeMakeups ? stats.pendingMakeups : [];
+    const targetWaitlist = handoverIncludeWaitlist ? stats.waitlistItems : [];
+    const totalOps = targetStudents.length + targetMakeups.length + targetWaitlist.length;
+    if (totalOps === 0) {
+      alert(`[${fromT}] 선생님에게 선택한 항목에 해당하는 이동 대상이 없습니다.`);
+      return;
+    }
+    const summaryParts = [];
+    if (targetStudents.length > 0) summaryParts.push(`담당 학생 ${targetStudents.length}명`);
+    if (targetMakeups.length > 0) summaryParts.push(`미완료 보강 ${targetMakeups.length}건`);
+    if (targetWaitlist.length > 0) summaryParts.push(`대기학생 ${targetWaitlist.length}명`);
+
+    if (!window.confirm(`[${fromT}] → [${toT}] 선생님으로\n${summaryParts.join(', ')}을(를) 일괄 인수인계하시겠습니까?`)) {
+      return;
+    }
+
+    setHandoverBusy(true);
+    try {
+      const ops = [];
+      const now = Date.now();
+      targetStudents.forEach(stu => {
+        const docId = `${stu.studentName}_${stu.grade}`;
+        const existing = studentTeachers[docId] || {};
+        ops.push({
+          type: 'set',
+          ref: doc(db, STUDENT_TEACHER_COLLECTION, docId),
+          data: {
+            studentName: stu.studentName,
+            grade: stu.grade,
+            teacher: toT,
+            classTime: existing.classTime ?? stu.classTime ?? '',
+            school: existing.school ?? stu.school ?? '',
+            birthDate: existing.birthDate ?? stu.birthDate ?? '',
+            updatedAt: now
+          }
+        });
+      });
+      targetMakeups.forEach(mk => {
+        ops.push({
+          type: 'update',
+          ref: doc(db, MAKEUPS_COLLECTION, mk.id),
+          data: { makeupTeacher: toT, updatedAt: now }
+        });
+      });
+      targetWaitlist.forEach(w => {
+        ops.push({
+          type: 'update',
+          ref: doc(db, WAITLIST_COLLECTION, w.id),
+          data: { expectedTeacher: toT, updatedAt: now }
+        });
+      });
+
+      for (let i = 0; i < ops.length; i += 400) {
+        const chunk = ops.slice(i, i + 400);
+        const batch = writeBatch(db);
+        chunk.forEach(op => {
+          if (op.type === 'set') batch.set(op.ref, op.data, { merge: true });
+          else batch.update(op.ref, op.data);
+        });
+        await batch.commit();
+      }
+      showToast(`[${fromT}] → [${toT}] 일괄 인수인계 완료 (${summaryParts.join(', ')})`);
+    } finally {
+      setHandoverBusy(false);
+    }
+  };
+
   const availableClasses = useMemo(() => {
     const classMap = new Map();
     const teacherVotes = new Map();
@@ -1763,7 +2244,7 @@ export default function App() {
     });
 
     const inferTeacher = (clsName) => {
-      const nameMatched = MAKEUP_TEACHER_ORDER.find(t =>
+      const nameMatched = activeStaffNames.find(t =>
         clsName.includes(t) || clsName.includes(t.replace('T', ''))
       );
       const votes = teacherVotes.get(clsName);
@@ -1781,7 +2262,7 @@ export default function App() {
     return Array.from(classMap.entries())
       .map(([name, count]) => ({ name, count, teacher: inferTeacher(name) }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  }, [allRosterStudents, dailyLogs]);
+  }, [allRosterStudents, dailyLogs, activeStaffNames]);
 
   const availableClassesByTeacher = useMemo(() => {
     const map = new Map();
@@ -1791,15 +2272,15 @@ export default function App() {
       map.get(key).push(cls);
     });
 
-    const baseOrder = currentUser && MAKEUP_TEACHER_ORDER.includes(currentUser)
-      ? [currentUser, ...MAKEUP_TEACHER_ORDER.filter(t => t !== currentUser)]
-      : [...MAKEUP_TEACHER_ORDER];
+    const baseOrder = currentUser && activeStaffNames.includes(currentUser)
+      ? [currentUser, ...activeStaffNames.filter(t => t !== currentUser)]
+      : [...activeStaffNames];
 
     const extraKeys = Array.from(map.keys()).filter(k => !baseOrder.includes(k));
     return [...baseOrder, ...extraKeys]
       .filter(t => (map.get(t) || []).length > 0)
       .map(teacher => ({ teacher, classes: map.get(teacher) || [] }));
-  }, [availableClasses, currentUser]);
+  }, [availableClasses, currentUser, activeStaffNames]);
 
   const studentsInBatchClass = useMemo(() => selectedBatchClass ? allRosterStudents.filter(s => s.classTime === selectedBatchClass) : [], [allRosterStudents, selectedBatchClass]);
 
@@ -1914,7 +2395,7 @@ export default function App() {
         schoolRaw = cols[3] || '';
         birthRaw = cols[4] || '';
       }
-      const matchedStaff = STAFF_LIST.find(st => st === teacherRaw || st.replace('T', '') === teacherRaw.replace('T', ''));
+      const matchedStaff = activeStaffNames.find(st => st === teacherRaw || st.replace('T', '') === teacherRaw.replace('T', ''));
       if (matchedStaff || classRaw || schoolRaw || birthRaw) {
         const docId = `${studentName}_${grade}`;
         const existing = studentTeachers[docId] || {};
@@ -2465,9 +2946,9 @@ export default function App() {
       }
     });
 
-    const baseOrder = currentUser && MAKEUP_TEACHER_ORDER.includes(currentUser)
-      ? [currentUser, ...MAKEUP_TEACHER_ORDER.filter(t => t !== currentUser)]
-      : [...MAKEUP_TEACHER_ORDER];
+    const baseOrder = currentUser && activeStaffNames.includes(currentUser)
+      ? [currentUser, ...activeStaffNames.filter(t => t !== currentUser)]
+      : [...activeStaffNames];
 
     const extraTeachers = Array.from(teacherMap.keys()).filter(t => !baseOrder.includes(t));
     const orderedTeachers = filterLogTeacher !== '전체'
@@ -2514,8 +2995,8 @@ export default function App() {
         studentCount: students.length,
         totalLogs
       };
-    }).filter(section => filterLogTeacher !== '전체' || MAKEUP_TEACHER_ORDER.includes(section.teacher) || section.totalLogs > 0);
-  }, [filteredDailyLogs, allRosterStudents, currentUser, filterLogTeacher]);
+    }).filter(section => filterLogTeacher !== '전체' || activeStaffNames.includes(section.teacher) || section.totalLogs > 0);
+  }, [filteredDailyLogs, allRosterStudents, currentUser, filterLogTeacher, activeStaffNames]);
 
   const toggleExpandLogTeacher = (teacherName) => {
     setExpandedLogTeachers(prev => ({ ...prev, [teacherName]: !prev[teacherName] }));
@@ -2756,7 +3237,8 @@ export default function App() {
 
       const placements = [];
       Object.entries(activeSource || {}).forEach(([tKey, tDoc]) => {
-        if (!isDraftTimetableActive && !MAKEUP_TEACHER_ORDER.includes(tKey)) return;
+        if (!isDraftTimetableActive && !activeStaffNames.includes(tKey)) return;
+        if (isDraftTimetableActive && retiredStaffNameSet.has(tKey)) return;
         (tDoc?.blocks || []).forEach(blk => {
           const isEditingThisExactBlock = showBlockModal && tKey === ttTeacher && editingBlockId && blk.id === editingBlockId;
           if (isEditingThisExactBlock) return;
@@ -2793,7 +3275,9 @@ export default function App() {
       };
     });
 
-    const groupOrder = [...MAKEUP_TEACHER_ORDER, '미배정', '대기학생'];
+    const extraGroupTeachers = Array.from(new Set(enriched.map(s => s.group)))
+      .filter(g => !activeStaffNames.includes(g) && g !== '미배정' && g !== '대기학생');
+    const groupOrder = [...activeStaffNames, ...extraGroupTeachers, '미배정', '대기학생'];
     const groups = groupOrder
       .map(groupName => {
         const items = enriched
@@ -2810,8 +3294,8 @@ export default function App() {
       .filter(g => g.items.length > 0);
 
     const summaryTeacherOrder = isDraftTimetableActive
-      ? [...MAKEUP_TEACHER_ORDER, ...prospectiveDraftTeachers]
-      : [...MAKEUP_TEACHER_ORDER];
+      ? [...activeStaffNames, ...prospectiveDraftTeachers]
+      : [...activeStaffNames];
 
     const placedByTeacher = summaryTeacherOrder.map(tKey => {
       const items = enriched
@@ -2819,7 +3303,7 @@ export default function App() {
         .sort((a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName, 'ko'));
       return {
         teacher: tKey,
-        isProspective: !MAKEUP_TEACHER_ORDER.includes(tKey),
+        isProspective: !activeStaffNames.includes(tKey),
         items
       };
     });
@@ -2834,7 +3318,7 @@ export default function App() {
     const totalCrossDuplicates = enriched.filter(s => s.hasOtherTeacherOverlap).length;
 
     return { groups, placedByTeacher, unplacedStudents, totalCount, totalPlaced, totalUnplaced, totalCrossDuplicates };
-  }, [allRosterStudents, waitlist, isDraftTimetableActive, draftTimetables, timetables, prospectiveDraftTeachers, ttTeacher, showBlockModal, editingBlockId, blockStudentsText]);
+  }, [allRosterStudents, waitlist, isDraftTimetableActive, draftTimetables, timetables, prospectiveDraftTeachers, ttTeacher, showBlockModal, editingBlockId, blockStudentsText, activeStaffNames, retiredStaffNameSet]);
 
   const handleToggleStudentInBlock = (stu) => {
     const rawTokens = extractTimetableRawTokens(blockStudentsText);
@@ -2962,7 +3446,7 @@ export default function App() {
 
   const pendingMakeupsByTeacher = useMemo(() => {
     const teacherColumns = makeupTeacherFilter === '전체'
-      ? [...MAKEUP_TEACHER_ORDER]
+      ? [...activeStaffNames]
       : [makeupTeacherFilter];
 
     const grouped = {};
@@ -2988,7 +3472,7 @@ export default function App() {
     }
 
     return columns;
-  }, [pendingMakeups, makeupTeacherFilter, allRosterStudents]);
+  }, [pendingMakeups, makeupTeacherFilter, allRosterStudents, activeStaffNames]);
 
   const completedMakeups = useMemo(() => makeups.filter(m => m.status === 'completed').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0)), [makeups]);
 
@@ -3436,7 +3920,7 @@ export default function App() {
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-2">사용자 선택</label>
               <div className="grid grid-cols-3 gap-2">
-                {STAFF_LIST.map((staff) => (
+                {activeStaffNames.map((staff) => (
                   <button
                     key={staff}
                     type="button"
@@ -3454,7 +3938,11 @@ export default function App() {
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                {selectedLoginUser === '원장' ? '원장 전용 비밀번호' : '선생님 비밀번호'}
+                {selectedLoginUser === '원장'
+                  ? '원장 전용 비밀번호'
+                  : (staffProfileMap.get(selectedLoginUser)?.pin || '').trim()
+                  ? `${selectedLoginUser} 개별 비밀번호`
+                  : '선생님 비밀번호'}
               </label>
               <input
                 type="password"
@@ -3591,9 +4079,17 @@ export default function App() {
               </button>
             )}
             {isDirector && (
-              <button onClick={() => setShowPinModal(true)} className="bg-slate-100 text-slate-700 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
-                <KeyRound className="w-3.5 h-3.5" />비밀번호
-              </button>
+              <>
+                <button
+                  onClick={() => openStaffManageModal('active')}
+                  className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border border-indigo-200"
+                >
+                  <Users className="w-3.5 h-3.5" />선생님 관리
+                </button>
+                <button onClick={() => setShowPinModal(true)} className="bg-slate-100 text-slate-700 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
+                  <KeyRound className="w-3.5 h-3.5" />비밀번호
+                </button>
+              </>
             )}
             <button onClick={handleLogout} className="bg-slate-100 text-slate-600 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
               <LogOut className="w-3.5 h-3.5" />나가기
@@ -3797,7 +4293,7 @@ export default function App() {
                     >
                       전체
                     </button>
-                    {MAKEUP_TEACHER_ORDER.map(t => {
+                    {activeStaffNames.map(t => {
                       const active = chatAuthorFilter === t;
                       const cardTheme = getStaffCardTheme(t);
                       const badgeTheme = getStaffTheme(t);
@@ -3978,7 +4474,7 @@ export default function App() {
                       전체
                     </button>
                     {isDirector ? (
-                      MAKEUP_TEACHER_ORDER.filter(t => t !== '원장').map(t => (
+                      activeStaffNames.filter(t => t !== '원장').map(t => (
                         <button
                           key={`chat_rcpt_${t}`}
                           type="button"
@@ -4645,7 +5141,7 @@ export default function App() {
                   <span className="text-xs font-bold text-slate-500 mr-1">
                     {isDraftTimetableActive ? '🔒 예비 시간표:' : '선생님 시간표:'}
                   </span>
-                  {MAKEUP_TEACHER_ORDER.map(staff => (
+                  {activeStaffNames.map(staff => (
                     <button
                       key={`tt_tab_${staff}`}
                       type="button"
@@ -4694,7 +5190,7 @@ export default function App() {
                         setTtIsDraftMode(nextMode);
                         setShowAddProspectiveTt(false);
                         setIsRenamingProspectiveTt(false);
-                        if (!nextMode && !MAKEUP_TEACHER_ORDER.includes(ttTeacher)) {
+                        if (!nextMode && !activeStaffNames.includes(ttTeacher)) {
                           setTtTeacher('원장');
                         }
                       }}
@@ -5117,7 +5613,7 @@ export default function App() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                 <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 일시 (날짜·시간)</label><input type="text" placeholder="예: 12/3(목) 4:30" value={absMakeupTime} onChange={(e) => setAbsMakeupTime(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
-                <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 담당 선생님</label><select value={absMakeupTeacher} onChange={(e) => setAbsMakeupTeacher(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold">{STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
+                <div><label className="block text-xs font-bold text-slate-600 mb-1">보강 담당 선생님</label><select value={absMakeupTeacher} onChange={(e) => setAbsMakeupTeacher(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold">{activeStaffNames.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
                 <div className="sm:col-span-2"><label className="block text-xs font-bold text-slate-600 mb-1">보강 내용</label><input type="text" placeholder="예: 수력충전 4단원 진도 및 오답 클리닉" value={absMakeupContent} onChange={(e) => setAbsMakeupContent(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
               </div>
               <button type="submit" className="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-3 rounded-xl text-sm shadow-xs">결석·보강 목록에 등록하기</button>
@@ -5127,7 +5623,7 @@ export default function App() {
               <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 overflow-x-auto">
                   <span className="text-xs font-bold text-slate-600 mr-1 whitespace-nowrap">담당별 보기:</span>
-                  {['전체', ...MAKEUP_TEACHER_ORDER].map(t => <button key={`mk_f_${t}`} type="button" onClick={() => setMakeupTeacherFilter(t)} className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${makeupTeacherFilter === t ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{t}</button>)}
+                  {['전체', ...activeStaffNames].map(t => <button key={`mk_f_${t}`} type="button" onClick={() => setMakeupTeacherFilter(t)} className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${makeupTeacherFilter === t ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{t}</button>)}
                 </div>
                 <div className="relative w-full sm:w-48">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -5459,7 +5955,7 @@ export default function App() {
                     className="w-full px-3 py-1.5 bg-white border border-purple-200 rounded-lg text-sm font-semibold"
                   >
                     <option value="">미정</option>
-                    {STAFF_LIST.map(t => <option key={`wait_t_${t}`} value={t}>{t}</option>)}
+                    {activeStaffNames.map(t => <option key={`wait_t_${t}`} value={t}>{t}</option>)}
                   </select>
                 </div>
               </div>
@@ -6010,7 +6506,7 @@ export default function App() {
                     <div>
                       <label className="block text-xs font-bold text-slate-600 mb-1">담당 선생님</label>
                       <select value={logTeacher} onChange={(e) => setLogTeacher(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold">
-                        {MAKEUP_TEACHER_ORDER.map(t => <option key={t} value={t}>{t}</option>)}
+                        {activeStaffNames.map(t => <option key={t} value={t}>{t}</option>)}
                       </select>
                     </div>
                   </div>
@@ -6511,7 +7007,12 @@ export default function App() {
                     className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-slate-50 font-semibold"
                   >
                     <option value="전체">전체 선생님</option>
-                    {MAKEUP_TEACHER_ORDER.map(t => <option key={t} value={t}>{t}</option>)}
+                    {activeStaffNames.map(t => <option key={t} value={t}>{t}</option>)}
+                    {retiredStaffProfiles.length > 0 && (
+                      <optgroup label="퇴직 선생님 (과거 기록)">
+                        {retiredStaffProfiles.map(t => <option key={`ret_log_${t.name}`} value={t.name}>{t.name} (퇴직)</option>)}
+                      </optgroup>
+                    )}
                   </select>
                   <select
                     value={gradeFilter}
@@ -6604,6 +7105,11 @@ export default function App() {
                               <span className={`px-2.5 py-0.5 rounded-lg border text-xs font-extrabold ${theme.badge}`}>
                                 {section.teacher}
                               </span>
+                              {retiredStaffNameSet.has(section.teacher) && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-bold">
+                                  퇴직
+                                </span>
+                              )}
                               {isMine && (
                                 <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
                                   내 일지
@@ -6848,7 +7354,7 @@ export default function App() {
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                 <div className="flex items-center gap-1.5 overflow-x-auto">
-                  {['전체', ...STAFF_LIST, '미배정'].map(t => (
+                  {['전체', ...activeStaffNames, '미배정'].map(t => (
                     <button
                       key={`rep_t_${t}`}
                       type="button"
@@ -7014,7 +7520,7 @@ export default function App() {
                     className="sm:col-span-2 px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white font-semibold focus:outline-none focus:border-indigo-600"
                   >
                     <option value="">담당 선생님</option>
-                    {MAKEUP_TEACHER_ORDER.map(t => <option key={t} value={t}>{t}</option>)}
+                    {activeStaffNames.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                   <input
                     type="text"
@@ -7080,9 +7586,12 @@ export default function App() {
 
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {[
-                  { key: '전체', count: allRosterStudents.length },
-                  ...MAKEUP_TEACHER_ORDER.map(t => ({ key: t, count: allRosterStudents.filter(s => s.assignedTeacher === t).length })),
-                  { key: '미배정', count: allRosterStudents.filter(s => !s.assignedTeacher).length }
+                  { key: '전체', label: '전체', count: allRosterStudents.length },
+                  ...activeStaffNames.map(t => ({ key: t, label: t, count: allRosterStudents.filter(s => s.assignedTeacher === t).length })),
+                  ...retiredStaffProfiles
+                    .map(t => ({ key: t.name, label: `${t.name} (퇴직)`, count: allRosterStudents.filter(s => s.assignedTeacher === t.name).length }))
+                    .filter(tab => tab.count > 0),
+                  { key: '미배정', label: '미배정', count: allRosterStudents.filter(s => !s.assignedTeacher).length }
                 ].map(tab => (
                   <button
                     key={`assign_f_${tab.key}`}
@@ -7094,7 +7603,7 @@ export default function App() {
                         : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                     }`}
                   >
-                    {tab.key} ({tab.count}명)
+                    {tab.label} ({tab.count}명)
                   </button>
                 ))}
               </div>
@@ -7279,8 +7788,15 @@ export default function App() {
                   </div>
 
                   {isDirector ? (
-                    <div className={`grid grid-cols-5 gap-1 pt-1.5 border-t ${cardTheme.divider}`}>
-                      {MAKEUP_TEACHER_ORDER.map(staff => {
+                    <div
+                      className={`grid gap-1 pt-1.5 border-t ${cardTheme.divider}`}
+                      style={{
+                        gridTemplateColumns: activeStaffNames.length <= 5
+                          ? `repeat(${Math.max(activeStaffNames.length, 1)}, minmax(0, 1fr))`
+                          : 'repeat(3, minmax(0, 1fr))'
+                      }}
+                    >
+                      {activeStaffNames.map(staff => {
                         const isAssigned = stu.assignedTeacher === staff;
                         return (
                           <button
@@ -7338,8 +7854,8 @@ export default function App() {
       </main>
 
       {showPinModal && isDirector && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setShowPinModal(false)}>
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-1.5">
                 <KeyRound className="w-4 h-4 text-indigo-600" />접속 비밀번호 변경
@@ -7370,11 +7886,632 @@ export default function App() {
                   onChange={(e) => setNewTeacherPin(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                 />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  개별 비밀번호가 설정되지 않은 선생님에게 적용됩니다.
+                </p>
               </div>
               <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-sm">
                 저장하기
               </button>
             </form>
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+              <span className="text-slate-500">선생님별 개별 비밀번호 설정</span>
+              <button
+                type="button"
+                onClick={() => { setShowPinModal(false); openStaffManageModal('active'); }}
+                className="font-bold text-indigo-600 hover:text-indigo-800 hover:underline"
+              >
+                선생님 관리 열기 →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showStaffModal && isDirector && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-4" onClick={() => setShowStaffModal(false)}>
+          <div
+            className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-extrabold text-base sm:text-lg text-slate-900 flex items-center gap-2">
+                  <Users className="w-5 h-5 text-indigo-600" />
+                  선생님 관리 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">원장 전용</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  신규 선생님 추가 · 퇴직 처리 · 색상/순서 · 개별/공용 비밀번호 · 학생 일괄 인수인계 (즉시 전체 화면 반영)
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowStaffModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {(() => {
+              const retiredWithRemaining = retiredStaffProfiles.filter(p => {
+                const st = staffWorkloadStats[p.name];
+                return st && (st.students.length + st.pendingMakeups.length + st.waitlistItems.length) > 0;
+              });
+              const activeUsedColors = new Set(activeStaffProfiles.map(p => p.color));
+              const handoverCandidates = [
+                ...retiredStaffProfiles.filter(p => {
+                  const st = staffWorkloadStats[p.name];
+                  return st && (st.students.length + st.pendingMakeups.length + st.waitlistItems.length) > 0;
+                }).map(p => ({ name: p.name, retired: true })),
+                ...activeStaffProfiles.map(p => ({ name: p.name, retired: false }))
+              ];
+              const selectedFromStats = handoverFromTeacher
+                ? (staffWorkloadStats[handoverFromTeacher] || { students: [], pendingMakeups: [], waitlistItems: [] })
+                : { students: [], pendingMakeups: [], waitlistItems: [] };
+
+              return (
+                <>
+                  <div className="px-5 pt-3 bg-white border-b border-slate-200 flex items-center gap-2 overflow-x-auto">
+                    <button
+                      type="button"
+                      onClick={() => setStaffModalTab('active')}
+                      className={`px-3.5 py-2 text-xs sm:text-sm font-extrabold border-b-2 transition-colors whitespace-nowrap ${
+                        staffModalTab === 'active'
+                          ? 'border-indigo-600 text-indigo-700'
+                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      재직 선생님 ({activeStaffProfiles.length}명)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStaffModalTab('handover')}
+                      className={`px-3.5 py-2 text-xs sm:text-sm font-extrabold border-b-2 transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                        staffModalTab === 'handover'
+                          ? 'border-emerald-600 text-emerald-700'
+                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <ArrowRightCircle className="w-3.5 h-3.5" />
+                      학생 일괄 인수인계
+                      {retiredWithRemaining.length > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold">
+                          미이관 {retiredWithRemaining.length}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStaffModalTab('retired')}
+                      className={`px-3.5 py-2 text-xs sm:text-sm font-extrabold border-b-2 transition-colors whitespace-nowrap ${
+                        staffModalTab === 'retired'
+                          ? 'border-slate-700 text-slate-900'
+                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      퇴직 선생님 ({retiredStaffProfiles.length}명)
+                    </button>
+                  </div>
+
+                  <div className="p-5 overflow-y-auto space-y-5 flex-1">
+                    {staffModalTab === 'active' && (
+                      <>
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 flex-wrap text-slate-700">
+                            <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                            <span>
+                              원장 PIN: <strong className="text-slate-900">{pins.directorPin}</strong> · 선생님 공용 PIN: <strong className="text-slate-900">{pins.teacherPin}</strong>
+                            </span>
+                            <span className="text-[11px] text-slate-500">(개별 PIN을 비워두면 공용 PIN 적용)</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => { setShowStaffModal(false); setShowPinModal(true); }}
+                            className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-[11px]"
+                          >
+                            공용/원장 PIN 변경
+                          </button>
+                        </div>
+
+                        <form onSubmit={handleAddStaff} className="bg-indigo-50/60 border border-indigo-200 rounded-2xl p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <h4 className="font-extrabold text-sm text-indigo-950 flex items-center gap-1.5">
+                              <UserPlus className="w-4 h-4 text-indigo-600" />신규 선생님 추가
+                            </h4>
+                            <span className="text-[11px] text-indigo-700 font-semibold">추가 즉시 로그인·시간표·결석보강·명단에 반영됩니다</span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                            <div className="sm:col-span-4">
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">선생님 이름 *</label>
+                              <input
+                                type="text"
+                                placeholder="예: 김지현T"
+                                value={newStaffName}
+                                onChange={(e) => setNewStaffName(e.target.value)}
+                                className="w-full px-3 py-2 bg-white border border-indigo-200 rounded-xl text-sm font-bold focus:outline-none focus:border-indigo-600"
+                              />
+                            </div>
+                            <div className="sm:col-span-4">
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">개별 비밀번호 (선택)</label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                placeholder={`비우면 공용(${pins.teacherPin})`}
+                                value={newStaffPin}
+                                onChange={(e) => setNewStaffPin(e.target.value)}
+                                className="w-full px-3 py-2 bg-white border border-indigo-200 rounded-xl text-sm focus:outline-none focus:border-indigo-600"
+                              />
+                            </div>
+                            <div className="sm:col-span-4 flex items-end">
+                              <button
+                                type="submit"
+                                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold py-2 px-4 rounded-xl text-sm shadow-xs flex items-center justify-center gap-1.5"
+                              >
+                                <Plus className="w-4 h-4" />선생님 추가
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block text-[11px] font-bold text-slate-600">테마 색상 선택 (학생 박스 · 채팅 · 결석보강)</label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {STAFF_COLOR_PALETTES.map(pal => {
+                                const isSel = newStaffColor === pal.key;
+                                const isUsed = activeUsedColors.has(pal.key);
+                                return (
+                                  <button
+                                    key={`new_pal_${pal.key}`}
+                                    type="button"
+                                    onClick={() => setNewStaffColor(pal.key)}
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border inline-flex items-center gap-1.5 transition-all ${
+                                      isSel
+                                        ? `${pal.badge} ring-2 ring-indigo-500 shadow-2xs`
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    <span className={`w-2.5 h-2.5 rounded-full ${pal.swatch}`}></span>
+                                    <span>{pal.label}</span>
+                                    {isUsed && <span className="text-[10px] text-slate-400 font-normal">사용중</span>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {prospectiveDraftTeachers.length > 0 && (
+                            <div className="pt-2 border-t border-indigo-200/70 flex flex-wrap items-center gap-2">
+                              <label className="text-xs font-bold text-violet-800 flex items-center gap-1">
+                                <Sparkles className="w-3.5 h-3.5" />예비 시간표 연결 (선택):
+                              </label>
+                              <select
+                                value={newStaffLinkDraft}
+                                onChange={(e) => setNewStaffLinkDraft(e.target.value)}
+                                className="px-2.5 py-1.5 bg-white border border-violet-300 rounded-lg text-xs font-bold text-violet-900"
+                              >
+                                <option value="">연결 안 함</option>
+                                {prospectiveDraftTeachers.map(pName => (
+                                  <option key={`link_draft_${pName}`} value={pName}>
+                                    [{pName}] 예비 시간표를 이 선생님으로 가져오기
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </form>
+
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <h4 className="font-extrabold text-sm text-slate-800">
+                              현재 재직 선생님 ({activeStaffProfiles.length}명)
+                            </h4>
+                            <span className="text-[11px] text-slate-400">▲/▼ 버튼으로 결석보강·시간표 표시 순서 변경</span>
+                          </div>
+                          {activeStaffProfiles.map((profile, idx) => {
+                            const isDirProfile = profile.name === '원장';
+                            const pal = STAFF_PALETTE_MAP[profile.color] || STAFF_COLOR_PALETTES[0];
+                            const stats = staffWorkloadStats[profile.name] || { students: [], pendingMakeups: [], waitlistItems: [], logCount: 0 };
+                            const totalAssignedItems = stats.students.length + stats.pendingMakeups.length + stats.waitlistItems.length;
+                            const isEditingPin = editingStaffPinName === profile.name;
+                            const isEditingColor = editingStaffColorName === profile.name;
+
+                            return (
+                              <div key={`staff_row_${profile.name}`} className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5 shadow-2xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    {!isDirProfile ? (
+                                      <div className="flex flex-col gap-0.5">
+                                        <button
+                                          type="button"
+                                          disabled={idx <= 1}
+                                          onClick={() => handleMoveStaffOrder(profile.name, -1)}
+                                          className="p-0.5 rounded bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-600"
+                                          title="위로 이동"
+                                        >
+                                          <ChevronUp className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={idx >= activeStaffProfiles.length - 1}
+                                          onClick={() => handleMoveStaffOrder(profile.name, 1)}
+                                          className="p-0.5 rounded bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-600"
+                                          title="아래로 이동"
+                                        >
+                                          <ChevronDown className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <span className="w-5 text-center text-xs font-extrabold text-sky-600" title="원장님 계정은 항상 첫 번째로 고정됩니다">★</span>
+                                    )}
+
+                                    <span className={`px-2.5 py-1 rounded-lg border text-xs font-extrabold inline-flex items-center gap-1.5 ${pal.badge}`}>
+                                      <span className={`w-2.5 h-2.5 rounded-full ${pal.swatch}`}></span>
+                                      {profile.name}
+                                    </span>
+
+                                    <span className="text-xs font-bold text-slate-600">
+                                      담당 {stats.students.length}명
+                                    </span>
+                                    {stats.pendingMakeups.length > 0 && (
+                                      <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                                        미완료 보강 {stats.pendingMakeups.length}건
+                                      </span>
+                                    )}
+                                    {!isDirProfile && (
+                                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                                        profile.pin
+                                          ? 'bg-violet-50 text-violet-700 border-violet-200'
+                                          : 'bg-slate-50 text-slate-500 border-slate-200'
+                                      }`}>
+                                        {profile.pin ? `개별 PIN: ${profile.pin}` : `공용 PIN (${pins.teacherPin})`}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingStaffColorName(isEditingColor ? '' : profile.name);
+                                        setEditingStaffPinName('');
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                                    >
+                                      색상 ({pal.label})
+                                    </button>
+                                    {!isDirProfile && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (isEditingPin) {
+                                            setEditingStaffPinName('');
+                                            setEditingStaffPinValue('');
+                                          } else {
+                                            setEditingStaffPinName(profile.name);
+                                            setEditingStaffPinValue(profile.pin || '');
+                                            setEditingStaffColorName('');
+                                          }
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-bold flex items-center gap-1"
+                                      >
+                                        <KeyRound className="w-3 h-3" />PIN 설정
+                                      </button>
+                                    )}
+                                    {totalAssignedItems > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setHandoverFromTeacher(profile.name);
+                                          const defaultTarget = activeStaffNames.find(n => n !== profile.name && n !== '원장')
+                                            || activeStaffNames.find(n => n !== profile.name)
+                                            || '';
+                                          setHandoverToTeacher(defaultTarget);
+                                          setStaffModalTab('handover');
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1"
+                                      >
+                                        <ArrowRightCircle className="w-3 h-3" />인수인계
+                                      </button>
+                                    )}
+                                    {!isDirProfile && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRetireStaff(profile.name)}
+                                        className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-bold transition-colors"
+                                      >
+                                        퇴직 처리
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {isEditingColor && (
+                                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[11px] font-bold text-slate-500 mr-1">새 색상:</span>
+                                    {STAFF_COLOR_PALETTES.map(pOpt => (
+                                      <button
+                                        key={`chg_pal_${profile.name}_${pOpt.key}`}
+                                        type="button"
+                                        onClick={() => handleChangeStaffColor(profile.name, pOpt.key)}
+                                        className={`px-2 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 ${
+                                          profile.color === pOpt.key
+                                            ? `${pOpt.badge} ring-2 ring-indigo-500`
+                                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                        }`}
+                                      >
+                                        <span className={`w-2.5 h-2.5 rounded-full ${pOpt.swatch}`}></span>
+                                        {pOpt.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {isEditingPin && !isDirProfile && (
+                                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 bg-violet-50/60 p-2.5 rounded-xl">
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      placeholder="개별 비밀번호 입력 (예: 2468)"
+                                      value={editingStaffPinValue}
+                                      onChange={(e) => setEditingStaffPinValue(e.target.value)}
+                                      className="flex-1 min-w-[150px] px-3 py-1.5 bg-white border border-violet-300 rounded-lg text-xs font-bold focus:outline-none focus:border-violet-600"
+                                      autoFocus
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSaveStaffPin(profile.name, editingStaffPinValue)}
+                                      className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold"
+                                    >
+                                      저장
+                                    </button>
+                                    {profile.pin && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSaveStaffPin(profile.name, '')}
+                                        className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 text-xs font-bold"
+                                      >
+                                        공용 PIN으로 초기화
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => { setEditingStaffPinName(''); setEditingStaffPinValue(''); }}
+                                      className="px-2 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 text-xs font-bold"
+                                    >
+                                      취소
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+
+                    {staffModalTab === 'handover' && (
+                      <form onSubmit={handleBulkHandoverStudents} className="space-y-4">
+                        {retiredWithRemaining.length > 0 && (
+                          <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 space-y-2">
+                            <p className="text-xs font-extrabold text-amber-900">
+                              ⚠️ 퇴직 처리된 선생님 중 아직 담당 학생·보강·대기학생이 남아있는 분이 있습니다:
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {retiredWithRemaining.map(rp => {
+                                const st = staffWorkloadStats[rp.name];
+                                return (
+                                  <button
+                                    key={`ret_rem_${rp.name}`}
+                                    type="button"
+                                    onClick={() => {
+                                      setHandoverFromTeacher(rp.name);
+                                      if (!handoverToTeacher || handoverToTeacher === rp.name) {
+                                        setHandoverToTeacher(activeStaffNames.find(n => n !== '원장') || '원장');
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-xs font-bold text-amber-900"
+                                  >
+                                    {rp.name} 선택 (학생 {st.students.length}명 · 보강 {st.pendingMakeups.length}건 · 대기 {st.waitlistItems.length}명)
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                          <div>
+                            <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                              1. 보내는 선생님 (기존 담당)
+                            </label>
+                            <select
+                              value={handoverFromTeacher}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setHandoverFromTeacher(val);
+                                if (handoverToTeacher === val) setHandoverToTeacher('');
+                              }}
+                              className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:border-emerald-600"
+                            >
+                              <option value="">선생님 선택...</option>
+                              {handoverCandidates.map(c => {
+                                const st = staffWorkloadStats[c.name] || { students: [], pendingMakeups: [], waitlistItems: [] };
+                                return (
+                                  <option key={`ho_from_${c.name}`} value={c.name}>
+                                    {c.name}{c.retired ? ' (퇴직)' : ''} — 담당 {st.students.length}명 / 보강 {st.pendingMakeups.length}건 / 대기 {st.waitlistItems.length}명
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                              2. 인수받을 선생님 (새 담당)
+                            </label>
+                            <select
+                              value={handoverToTeacher}
+                              onChange={(e) => setHandoverToTeacher(e.target.value)}
+                              className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:border-emerald-600"
+                            >
+                              <option value="">선생님 선택...</option>
+                              {activeStaffNames
+                                .filter(name => name !== handoverFromTeacher)
+                                .map(name => {
+                                  const st = staffWorkloadStats[name] || { students: [] };
+                                  return (
+                                    <option key={`ho_to_${name}`} value={name}>
+                                      {name} (현재 담당 {st.students.length}명)
+                                    </option>
+                                  );
+                                })}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5">
+                          <h4 className="text-xs font-extrabold text-slate-700">3. 함께 인수인계할 항목</h4>
+                          <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-800 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={handoverIncludeStudents}
+                              onChange={(e) => setHandoverIncludeStudents(e.target.checked)}
+                              className="rounded accent-emerald-600 w-4 h-4"
+                            />
+                            <span>
+                              학생 명단 담임 일괄 변경
+                              {handoverFromTeacher && <strong className="text-emerald-700 ml-1">({selectedFromStats.students.length}명)</strong>}
+                            </span>
+                          </label>
+                          <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-800 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={handoverIncludeMakeups}
+                              onChange={(e) => setHandoverIncludeMakeups(e.target.checked)}
+                              className="rounded accent-emerald-600 w-4 h-4"
+                            />
+                            <span>
+                              미완료 결석·보강 담당자 함께 변경
+                              {handoverFromTeacher && <strong className="text-emerald-700 ml-1">({selectedFromStats.pendingMakeups.length}건)</strong>}
+                            </span>
+                          </label>
+                          <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-800 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={handoverIncludeWaitlist}
+                              onChange={(e) => setHandoverIncludeWaitlist(e.target.checked)}
+                              className="rounded accent-emerald-600 w-4 h-4"
+                            />
+                            <span>
+                              대기학생 희망 담당 선생님 함께 변경
+                              {handoverFromTeacher && <strong className="text-emerald-700 ml-1">({selectedFromStats.waitlistItems.length}명)</strong>}
+                            </span>
+                          </label>
+                        </div>
+
+                        {handoverFromTeacher && (
+                          <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-3.5 space-y-2">
+                            <div className="text-xs font-extrabold text-emerald-900">
+                              [{handoverFromTeacher}] 현재 담당 학생 미리보기 ({selectedFromStats.students.length}명)
+                            </div>
+                            {selectedFromStats.students.length === 0 ? (
+                              <p className="text-xs text-slate-500">현재 담당 중인 학생이 없습니다.</p>
+                            ) : (
+                              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                {selectedFromStats.students.map(stu => (
+                                  <span
+                                    key={`ho_prev_${stu.key}`}
+                                    className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-xs font-bold text-slate-800"
+                                  >
+                                    {stu.studentName}
+                                    <span className="text-[10px] text-slate-500 font-semibold ml-0.5">({stu.grade})</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={handoverBusy || !handoverFromTeacher || !handoverToTeacher}
+                          className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 transition-colors"
+                        >
+                          <ArrowRightCircle className="w-4 h-4" />
+                          {handoverBusy
+                            ? '인수인계 적용 중...'
+                            : handoverFromTeacher && handoverToTeacher
+                            ? `[${handoverFromTeacher}] → [${handoverToTeacher}] 일괄 인수인계 실행`
+                            : '보내는 선생님과 인수받을 선생님을 선택해 주세요'}
+                        </button>
+                      </form>
+                    )}
+
+                    {staffModalTab === 'retired' && (
+                      <div className="space-y-3">
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-600 leading-relaxed">
+                          퇴직 처리된 선생님은 <strong>로그인·시간표·결석보강·학생 담당 선택·비밀채팅 대상</strong>에서 자동으로 숨겨집니다.
+                          과거에 작성해 두신 <strong>수업일지와 채팅 기록은 삭제되지 않고 안전하게 보관</strong>되며, 언제든 <strong>재직 복구</strong>할 수 있습니다.
+                        </div>
+                        {retiredStaffProfiles.length === 0 ? (
+                          <div className="py-12 text-center text-sm text-slate-400 border border-dashed border-slate-200 rounded-2xl">
+                            퇴직 처리된 선생님이 없습니다.
+                          </div>
+                        ) : (
+                          retiredStaffProfiles.map(profile => {
+                            const pal = STAFF_PALETTE_MAP[profile.color] || STAFF_COLOR_PALETTES[0];
+                            const stats = staffWorkloadStats[profile.name] || { students: [], pendingMakeups: [], waitlistItems: [], logCount: 0 };
+                            const remainCount = stats.students.length + stats.pendingMakeups.length + stats.waitlistItems.length;
+                            const retiredDateStr = profile.retiredAt
+                              ? `${new Date(profile.retiredAt).getFullYear()}-${String(new Date(profile.retiredAt).getMonth() + 1).padStart(2, '0')}-${String(new Date(profile.retiredAt).getDate()).padStart(2, '0')}`
+                              : '';
+                            return (
+                              <div key={`ret_row_${profile.name}`} className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className={`px-2.5 py-1 rounded-lg border text-xs font-extrabold opacity-80 inline-flex items-center gap-1.5 ${pal.badge}`}>
+                                    <span className={`w-2.5 h-2.5 rounded-full ${pal.swatch}`}></span>
+                                    {profile.name}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-extrabold">
+                                    퇴직{retiredDateStr ? ` (${retiredDateStr})` : ''}
+                                  </span>
+                                  <span className="text-xs text-slate-500">
+                                    보존된 수업일지 {stats.logCount}건
+                                  </span>
+                                  {remainCount > 0 && (
+                                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                                      미이관 학생 {stats.students.length}명 / 보강 {stats.pendingMakeups.length}건
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  {remainCount > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setHandoverFromTeacher(profile.name);
+                                        setHandoverToTeacher(activeStaffNames.find(n => n !== '원장') || '원장');
+                                        setStaffModalTab('handover');
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold"
+                                    >
+                                      학생 인수인계
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRestoreStaff(profile.name)}
+                                    className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 text-xs font-bold transition-colors"
+                                  >
+                                    재직 복구
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -7637,7 +8774,10 @@ export default function App() {
                       onChange={(e) => handleMakeupFieldChange(selectedMakeup.id, selectedMakeup, 'makeupTeacher', e.target.value)}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
                     >
-                      {STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}
+                      {activeStaffNames.map(t => <option key={t} value={t}>{t}</option>)}
+                      {draft.makeupTeacher && !activeStaffNames.includes(draft.makeupTeacher) && (
+                        <option value={draft.makeupTeacher}>{draft.makeupTeacher} (퇴직)</option>
+                      )}
                     </select>
                   </div>
                   <div>
@@ -7995,7 +9135,7 @@ export default function App() {
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
                 >
                   <option value="">미배정 (나중에 선택)</option>
-                  {STAFF_LIST.map(t => <option key={t} value={t}>{t}</option>)}
+                  {activeStaffNames.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </div>
               <div>
