@@ -21,10 +21,60 @@ const PAY_TYPES = [
 ];
 
 const TAX_TYPES = [
-  { key: 'freelancer_33', label: '사업소득 3.3%' },
-  { key: 'insurance_4', label: '4대보험 (근로자)' },
-  { key: 'ultra_short', label: '초단시간 (주 15h 미만)' }
+  {
+    key: 'freelancer_33',
+    label: '사업소득 3.3% (보험 미가입)',
+    hint: '소득세 3.0% + 지방소득세 0.3%만 공제 (4대보험 미가입)'
+  },
+  {
+    key: 'emp_industrial',
+    label: '고용·산재보험만 (근로소득)',
+    hint: '국민·건강 제외 · 고용보험 0.9% + 근로소득세 공제 · 산재보험은 학원 100% 부담(공제 0원)'
+  },
+  {
+    key: 'freelancer_33_emp',
+    label: '사업소득 3.3% + 고용·산재보험',
+    hint: '사업소득 3.3% + 고용보험 0.9% 공제 · 산재보험은 학원 100% 부담(공제 0원)'
+  },
+  {
+    key: 'insurance_4',
+    label: '4대보험 전체 (국민·건강·고용·산재)',
+    hint: '근로소득세 + 국민 4.5% + 건강 3.545% + 장기요양 + 고용 0.9% · 산재 학원부담'
+  },
+  {
+    key: 'ultra_short',
+    label: '초단시간 (주 15h 미만 · 3개월↑ 고용)',
+    hint: '근속 3개월 미만 공제 없음 · 3개월 이상 근무 시 고용보험 0.9% 자동 적용 · 산재 학원부담'
+  },
+  {
+    key: 'custom_ins',
+    label: '직접 선택 (세금·보험 개별 조합)',
+    hint: '소득세 유형과 가입 보험(국민·건강·고용·산재)을 개별로 자유롭게 선택합니다'
+  }
 ];
+
+const DEFAULT_CUSTOM_TAX_CONFIG = {
+  incomeMode: 'earned', // 'earned' | 'business_33' | 'none'
+  pension: false,
+  health: false,
+  employment: true,
+  industrial: true
+};
+
+const getTaxTypeLabel = (entry) => {
+  const key = entry?.taxType || 'freelancer_33';
+  if (key === 'custom_ins') {
+    const cfg = { ...DEFAULT_CUSTOM_TAX_CONFIG, ...(entry?.customTaxConfig || {}) };
+    const incTxt = cfg.incomeMode === 'business_33' ? '3.3%' : cfg.incomeMode === 'none' ? '세금없음' : '근로소득';
+    const insList = [];
+    if (cfg.pension) insList.push('국민');
+    if (cfg.health) insList.push('건강');
+    if (cfg.employment) insList.push('고용');
+    if (cfg.industrial) insList.push('산재');
+    return `직접선택 (${incTxt}${insList.length > 0 ? ` · ${insList.join('·')}` : ' · 보험없음'})`;
+  }
+  return TAX_TYPES.find(t => t.key === key)?.label || key;
+};
 
 const REQUIRED_DOC_ITEMS = [
   { key: 'contract', label: '근로계약서 / 위촉계약서', hasExpiry: true, required: true },
@@ -62,6 +112,7 @@ const DEFAULT_HR_PROFILE = {
   avgTuitionPerStudent: 250000,
   weeklyHours: 15,
   taxType: 'freelancer_33',
+  customTaxConfig: { ...DEFAULT_CUSTOM_TAX_CONFIG },
   nonTaxMealDefault: 0,
   payDay: 10,
   docs: {
@@ -158,6 +209,20 @@ const computePayrollTotals = (entry, serviceDays = 0) => {
       healthInsurance = 0;
       longTermCare = 0;
       employmentInsurance = 0;
+    } else if (entry.taxType === 'emp_industrial') {
+      nationalPension = 0;
+      healthInsurance = 0;
+      longTermCare = 0;
+      employmentInsurance = Math.floor((taxablePay * 0.009) / 10) * 10;
+      incomeTax = estimateMonthlyIncomeTax(taxablePay);
+      localTax = Math.floor((incomeTax * 0.1) / 10) * 10;
+    } else if (entry.taxType === 'freelancer_33_emp') {
+      nationalPension = 0;
+      healthInsurance = 0;
+      longTermCare = 0;
+      employmentInsurance = Math.floor((taxablePay * 0.009) / 10) * 10;
+      incomeTax = Math.floor((grossPay * 0.03) / 10) * 10;
+      localTax = Math.floor((incomeTax * 0.1) / 10) * 10;
     } else if (entry.taxType === 'insurance_4') {
       nationalPension = Math.floor((taxablePay * 0.045) / 10) * 10;
       healthInsurance = Math.floor((taxablePay * 0.03545) / 10) * 10;
@@ -172,6 +237,22 @@ const computePayrollTotals = (entry, serviceDays = 0) => {
       employmentInsurance = serviceDays >= 90 ? Math.floor((taxablePay * 0.009) / 10) * 10 : 0;
       incomeTax = 0;
       localTax = 0;
+    } else if (entry.taxType === 'custom_ins') {
+      const cfg = { ...DEFAULT_CUSTOM_TAX_CONFIG, ...(entry.customTaxConfig || {}) };
+      nationalPension = cfg.pension ? Math.floor((taxablePay * 0.045) / 10) * 10 : 0;
+      healthInsurance = cfg.health ? Math.floor((taxablePay * 0.03545) / 10) * 10 : 0;
+      longTermCare = cfg.health ? Math.floor((healthInsurance * 0.1295) / 10) * 10 : 0;
+      employmentInsurance = cfg.employment ? Math.floor((taxablePay * 0.009) / 10) * 10 : 0;
+      if (cfg.incomeMode === 'business_33') {
+        incomeTax = Math.floor((grossPay * 0.03) / 10) * 10;
+        localTax = Math.floor((incomeTax * 0.1) / 10) * 10;
+      } else if (cfg.incomeMode === 'earned') {
+        incomeTax = estimateMonthlyIncomeTax(taxablePay);
+        localTax = Math.floor((incomeTax * 0.1) / 10) * 10;
+      } else {
+        incomeTax = 0;
+        localTax = 0;
+      }
     }
   }
 
@@ -730,6 +811,7 @@ export default function StaffHrPage({
       teacherName: tName,
       payType: hr.payType || 'fixed',
       taxType: hr.taxType || 'freelancer_33',
+      customTaxConfig: { ...DEFAULT_CUSTOM_TAX_CONFIG, ...(hr.customTaxConfig || {}) },
       weeklyHours: Number(hr.weeklyHours) || 15,
       basePay,
       hourlyRate: Number(hr.hourlyRate) || 0,
@@ -845,7 +927,7 @@ export default function StaffHrPage({
   }, [monthlyPayrollRows]);
 
   const copyPayslipText = async (row) => {
-    const taxLabel = TAX_TYPES.find(t => t.key === row.data.taxType)?.label || row.data.taxType;
+    const taxLabel = getTaxTypeLabel(row.data);
     const lines = [
       `[이화수풀림수학학원 ${payrollMonth} 급여명세서]`,
       `선생님: ${row.teacherName} (${taxLabel})`,
@@ -881,7 +963,7 @@ export default function StaffHrPage({
   };
 
   const printPayslipPdf = (row) => {
-    const taxLabel = TAX_TYPES.find(t => t.key === row.data.taxType)?.label || row.data.taxType;
+    const taxLabel = getTaxTypeLabel(row.data);
     const payLabel = PAY_TYPES.find(t => t.key === row.data.payType)?.label || row.data.payType;
     const w = window.open('', '_blank', 'width=760,height=920');
     if (!w) {
@@ -940,7 +1022,7 @@ export default function StaffHrPage({
       const rows = monthlyPayrollRows.map(r => [
         r.teacherName,
         taxShowFullRrn ? (r.hr.rrn || '') : maskRrn(r.hr.rrn),
-        TAX_TYPES.find(t => t.key === r.data.taxType)?.label || r.data.taxType,
+        getTaxTypeLabel(r.data),
         r.calc.grossPay,
         r.calc.nonTaxMeal,
         r.calc.incomeTax,
@@ -959,7 +1041,7 @@ export default function StaffHrPage({
       `총 인원: ${monthlyPayrollRows.length}명 | 세전합계: ${fmtWon(monthlyTotals.grossPay)} | 공제합계: ${fmtWon(monthlyTotals.totalDeduction)} | 실수령합계: ${fmtWon(monthlyTotals.netPay)}`,
       `──────────────────────────`,
       ...monthlyPayrollRows.map((r, i) => {
-        const taxLabel = TAX_TYPES.find(t => t.key === r.data.taxType)?.label || r.data.taxType;
+        const taxLabel = getTaxTypeLabel(r.data);
         const rrnTxt = taxShowFullRrn ? (r.hr.rrn || '미입력') : maskRrn(r.hr.rrn);
         return `${i + 1}. ${r.teacherName} (${rrnTxt}) | ${taxLabel}\n   세전 ${fmtWon(r.calc.grossPay)} (식대 ${fmtWon(r.calc.nonTaxMeal)}) / 공제 ${fmtWon(r.calc.totalDeduction)} [세금 ${fmtWon(r.calc.taxTotal)}, 4대보험 ${fmtWon(r.calc.insuranceTotal)}] / 실수령 ${fmtWon(r.calc.netPay)}`;
       })
@@ -974,7 +1056,7 @@ export default function StaffHrPage({
     const body = monthlyPayrollRows.map(r => [
       r.teacherName,
       taxShowFullRrn ? (r.hr.rrn || '') : maskRrn(r.hr.rrn),
-      TAX_TYPES.find(t => t.key === r.data.taxType)?.label || r.data.taxType,
+      getTaxTypeLabel(r.data),
       PAY_TYPES.find(t => t.key === r.data.payType)?.label || r.data.payType,
       r.calc.grossPay,
       r.calc.nonTaxMeal,
@@ -1318,7 +1400,11 @@ export default function StaffHrPage({
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">세금 · 보험 구분</label>
                       <select
                         value={hrDraft.taxType || 'freelancer_33'}
-                        onChange={(e) => setHrDraft({ ...hrDraft, taxType: e.target.value })}
+                        onChange={(e) => setHrDraft({
+                          ...hrDraft,
+                          taxType: e.target.value,
+                          customTaxConfig: { ...DEFAULT_CUSTOM_TAX_CONFIG, ...(hrDraft.customTaxConfig || {}) }
+                        })}
                         className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold"
                       >
                         {TAX_TYPES.map(tt => <option key={tt.key} value={tt.key}>{tt.label}</option>)}
@@ -1342,6 +1428,57 @@ export default function StaffHrPage({
                       />
                     </div>
                   </div>
+
+                  <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-3 py-2 text-[11px] text-indigo-900 font-semibold">
+                    💡 {TAX_TYPES.find(t => t.key === (hrDraft.taxType || 'freelancer_33'))?.hint}
+                  </div>
+
+                  {hrDraft.taxType === 'custom_ins' && (() => {
+                    const cfg = { ...DEFAULT_CUSTOM_TAX_CONFIG, ...(hrDraft.customTaxConfig || {}) };
+                    const updateCfg = (patch) => setHrDraft({ ...hrDraft, customTaxConfig: { ...cfg, ...patch } });
+                    return (
+                      <div className="bg-violet-50/70 border border-violet-200 rounded-xl p-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-extrabold text-violet-900">소득세 기준:</span>
+                          {[
+                            { k: 'earned', l: '근로소득 (간이세액)' },
+                            { k: 'business_33', l: '사업소득 3.3%' },
+                            { k: 'none', l: '소득세 없음' }
+                          ].map(opt => (
+                            <button
+                              key={`hr_inc_${opt.k}`}
+                              type="button"
+                              onClick={() => updateCfg({ incomeMode: opt.k })}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                                cfg.incomeMode === opt.k ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-slate-700 border-violet-200'
+                              }`}
+                            >
+                              {opt.l}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          <span className="text-[11px] font-extrabold text-violet-900">가입 보험 선택:</span>
+                          {[
+                            { k: 'pension', l: '국민연금 (4.5%)' },
+                            { k: 'health', l: '건강+장기요양' },
+                            { k: 'employment', l: '고용보험 (0.9%)' },
+                            { k: 'industrial', l: '산재보험 (학원부담·공제0)' }
+                          ].map(ins => (
+                            <label key={`hr_ins_${ins.k}`} className="inline-flex items-center gap-1 text-xs font-bold text-slate-800 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(cfg[ins.k])}
+                                onChange={(e) => updateCfg({ [ins.k]: e.target.checked })}
+                                className="rounded accent-violet-600"
+                              />
+                              <span>{ins.l}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-emerald-50/60 p-3 rounded-xl border border-emerald-200">
                     {hrDraft.payType === 'fixed' && (
@@ -1724,7 +1861,7 @@ export default function StaffHrPage({
             {monthlyPayrollRows.map(row => {
               const pal = STAFF_PALETTE_MAP[staffProfiles.find(p => p.name === row.teacherName)?.color] || STAFF_COLOR_PALETTES[0];
               const payLabel = PAY_TYPES.find(t => t.key === row.data.payType)?.label || row.data.payType;
-              const taxLabel = TAX_TYPES.find(t => t.key === row.data.taxType)?.label || row.data.taxType;
+              const taxLabel = getTaxTypeLabel(row.data);
               const extraAllow = (Number(row.data.vacationSpecialPay) || 0) + (Number(row.data.makeupSubPay) || 0) + (Number(row.data.otherAllowance) || 0);
               return (
                 <div
@@ -2142,7 +2279,7 @@ export default function StaffHrPage({
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 font-bold text-[11px]">
-                          {TAX_TYPES.find(t => t.key === r.data.taxType)?.label || r.data.taxType}
+                          {getTaxTypeLabel(r.data)}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-right font-bold whitespace-nowrap">{fmtNum(r.calc.grossPay)}</td>
@@ -2575,7 +2712,11 @@ export default function StaffHrPage({
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">세금 · 보험 구분</label>
                       <select
                         value={payrollDraft.taxType}
-                        onChange={(e) => setPayrollDraft({ ...payrollDraft, taxType: e.target.value })}
+                        onChange={(e) => setPayrollDraft({
+                          ...payrollDraft,
+                          taxType: e.target.value,
+                          customTaxConfig: { ...DEFAULT_CUSTOM_TAX_CONFIG, ...(payrollDraft.customTaxConfig || {}) }
+                        })}
                         className="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
                       >
                         {TAX_TYPES.map(tt => <option key={tt.key} value={tt.key}>{tt.label}</option>)}
@@ -2591,6 +2732,57 @@ export default function StaffHrPage({
                       />
                     </div>
                   </div>
+
+                  <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-3 py-1.5 text-[11px] text-indigo-900 font-semibold">
+                    💡 {TAX_TYPES.find(t => t.key === payrollDraft.taxType)?.hint}
+                  </div>
+
+                  {payrollDraft.taxType === 'custom_ins' && (() => {
+                    const cfg = { ...DEFAULT_CUSTOM_TAX_CONFIG, ...(payrollDraft.customTaxConfig || {}) };
+                    const updateCfg = (patch) => setPayrollDraft({ ...payrollDraft, customTaxConfig: { ...cfg, ...patch } });
+                    return (
+                      <div className="bg-violet-50/70 border border-violet-200 rounded-xl p-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-extrabold text-violet-900">소득세 기준:</span>
+                          {[
+                            { k: 'earned', l: '근로소득' },
+                            { k: 'business_33', l: '사업소득 3.3%' },
+                            { k: 'none', l: '없음' }
+                          ].map(opt => (
+                            <button
+                              key={`pr_inc_${opt.k}`}
+                              type="button"
+                              onClick={() => updateCfg({ incomeMode: opt.k })}
+                              className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                                cfg.incomeMode === opt.k ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-slate-700 border-violet-200'
+                              }`}
+                            >
+                              {opt.l}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="text-[11px] font-extrabold text-violet-900">가입 보험:</span>
+                          {[
+                            { k: 'pension', l: '국민(4.5%)' },
+                            { k: 'health', l: '건강+장기요양' },
+                            { k: 'employment', l: '고용(0.9%)' },
+                            { k: 'industrial', l: '산재(학원부담)' }
+                          ].map(ins => (
+                            <label key={`pr_ins_${ins.k}`} className="inline-flex items-center gap-1 text-xs font-bold text-slate-800 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(cfg[ins.k])}
+                                onChange={(e) => updateCfg({ [ins.k]: e.target.checked })}
+                                className="rounded accent-violet-600"
+                              />
+                              <span>{ins.l}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {payrollDraft.payType === 'hourly' && (
                     <div className="grid grid-cols-3 gap-2 bg-sky-50 p-3 rounded-xl border border-sky-200">
