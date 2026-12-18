@@ -810,6 +810,9 @@ export default function App() {
   const [logAttitude, setLogAttitude] = useState('');
   const [logHomework, setLogHomework] = useState('');
   const [logHomeworkNote, setLogHomeworkNote] = useState('');
+  const [logAttendance, setLogAttendance] = useState('present');
+  const [logAbsenceReason, setLogAbsenceReason] = useState('');
+  const [logSyncMakeup, setLogSyncMakeup] = useState(true);
   const [editingLogId, setEditingLogId] = useState(null);
   const [showAllStudentsInLog, setShowAllStudentsInLog] = useState(false);
 
@@ -2045,13 +2048,31 @@ export default function App() {
   const handleBatchFieldChange = (studentKey, field, value) => {
     setBatchEntries(prev => ({
       ...prev,
-      [studentKey]: { ...(prev[studentKey] || { progress: '', attitude: '', homework: '', homeworkNote: '' }), [field]: value }
+      [studentKey]: {
+        ...(prev[studentKey] || { attendance: 'present', absenceReason: '', syncMakeup: true, progress: '', attitude: '', homework: '', homeworkNote: '' }),
+        [field]: value
+      }
     }));
+  };
+
+  const handleToggleBatchAttendance = (studentKey) => {
+    setBatchEntries(prev => {
+      const cur = prev[studentKey] || { attendance: 'present', absenceReason: '', syncMakeup: true, progress: '', attitude: '', homework: '', homeworkNote: '' };
+      const nextAttendance = cur.attendance === 'absent' ? 'present' : 'absent';
+      return {
+        ...prev,
+        [studentKey]: {
+          ...cur,
+          attendance: nextAttendance,
+          syncMakeup: cur.syncMakeup !== false
+        }
+      };
+    });
   };
 
   const handleToggleBatchHomework = (studentKey, markSymbol) => {
     setBatchEntries(prev => {
-      const cur = prev[studentKey] || { progress: '', attitude: '', homework: '', homeworkNote: '' };
+      const cur = prev[studentKey] || { attendance: 'present', absenceReason: '', syncMakeup: true, progress: '', attitude: '', homework: '', homeworkNote: '' };
       const currentMark = normalizeHomeworkMark(cur.homework);
       const nextMark = currentMark === markSymbol ? '' : markSymbol;
       return {
@@ -2068,10 +2089,13 @@ export default function App() {
       return;
     }
     if (studentsInBatchClass.length === 0) return;
+    let appliedCount = 0;
     setBatchEntries(prev => {
       const next = { ...prev };
       studentsInBatchClass.forEach(stu => {
-        const cur = next[stu.key] || { progress: '', attitude: '', homework: '', homeworkNote: '' };
+        const cur = next[stu.key] || { attendance: 'present', absenceReason: '', syncMakeup: true, progress: '', attitude: '', homework: '', homeworkNote: '' };
+        if (cur.attendance === 'absent') return;
+        appliedCount++;
         next[stu.key] = {
           ...cur,
           progress: commonProgress.trim() || cur.progress,
@@ -2081,7 +2105,7 @@ export default function App() {
       });
       return next;
     });
-    showToast(`[${selectedBatchClass}] 반 ${studentsInBatchClass.length}명 칸에 공통 내용이 채워졌습니다.`);
+    showToast(`[${selectedBatchClass}] 반 출석 학생 칸에 공통 내용이 채워졌습니다. (결석 체크 학생 제외)`);
   };
 
   const handleFillPreviousLog = (stu) => {
@@ -2103,31 +2127,63 @@ export default function App() {
     e.preventDefault();
     if (!selectedBatchClass) { alert('먼저 위에서 반을 선택해 주세요.'); return; }
     const validItems = studentsInBatchClass
-      .map(stu => ({ stu, entry: batchEntries[stu.key] || { progress: '', attitude: '', homework: '', homeworkNote: '' } }))
+      .map(stu => ({
+        stu,
+        entry: batchEntries[stu.key] || { attendance: 'present', absenceReason: '', syncMakeup: true, progress: '', attitude: '', homework: '', homeworkNote: '' }
+      }))
       .filter(({ entry }) =>
+        entry.attendance === 'absent' ||
         (entry.progress || '').trim() ||
         (entry.attitude || '').trim() ||
         normalizeHomeworkMark(entry.homework) ||
         (entry.homeworkNote || '').trim()
       );
-    if (validItems.length === 0) { alert('입력된 내용이 없습니다.'); return; }
+    if (validItems.length === 0) { alert('입력된 내용이나 결석 체크가 없습니다.'); return; }
 
     const batch = writeBatch(db);
     const now = Date.now();
+    let syncedMakeupCount = 0;
+
     validItems.forEach(({ stu, entry }, idx) => {
+      const isAbsent = entry.attendance === 'absent';
+      const reason = (entry.absenceReason || '').trim();
       batch.set(doc(db, LOGS_COLLECTION, `log_${now}_${idx}`), {
         date: logDate,
         teacher: logTeacher,
         classTime: selectedBatchClass,
         grade: stu.grade || '미지정',
         studentName: stu.studentName,
-        progress: (entry.progress || '').trim(),
+        attendance: isAbsent ? 'absent' : 'present',
+        absenceReason: isAbsent ? reason : '',
+        progress: isAbsent ? '' : (entry.progress || '').trim(),
         attitude: (entry.attitude || '').trim(),
-        homework: normalizeHomeworkMark(entry.homework),
-        homeworkNote: (entry.homeworkNote || '').trim(),
+        homework: isAbsent ? '' : normalizeHomeworkMark(entry.homework),
+        homeworkNote: isAbsent ? '' : (entry.homeworkNote || '').trim(),
         createdAt: now + idx,
         updatedAt: now + idx
       });
+
+      if (isAbsent && entry.syncMakeup !== false) {
+        const alreadyExists = makeups.some(m =>
+          m.studentName === stu.studentName &&
+          m.absenceDate === logDate &&
+          (!stu.grade || stu.grade === '미지정' || m.grade === stu.grade)
+        );
+        if (!alreadyExists) {
+          batch.set(doc(db, MAKEUPS_COLLECTION, `makeup_${now}_${idx}`), {
+            studentName: stu.studentName,
+            grade: stu.grade || '미지정',
+            absenceDate: logDate,
+            absenceReason: reason || (entry.attitude || '').trim(),
+            makeupDateTime: '',
+            makeupTeacher: stu.assignedTeacher || logTeacher || '원장',
+            makeupContent: '',
+            status: 'pending',
+            createdAt: now + idx
+          });
+          syncedMakeupCount++;
+        }
+      }
     });
     await batch.commit();
     setBatchEntries(prev => {
@@ -2138,7 +2194,11 @@ export default function App() {
     setCommonProgress('');
     setCommonHomework('');
     setCommonHomeworkNote('');
-    showToast(`[${selectedBatchClass}] 반 ${validItems.length}명의 수업 일지가 저장되었습니다!`);
+    showToast(
+      syncedMakeupCount > 0
+        ? `[${selectedBatchClass}] 반 ${validItems.length}명 저장 완료! (결석 ${syncedMakeupCount}명 결석·보강 자동 등록)`
+        : `[${selectedBatchClass}] 반 ${validItems.length}명의 수업 일지가 저장되었습니다!`
+    );
   };
 
   const handleCreateNewBatchClass = () => {
@@ -2151,49 +2211,85 @@ export default function App() {
   const handleSaveDailyLog = async (e) => {
     e.preventDefault();
     if (!logStudentName.trim()) { alert('학생 이름을 입력해 주세요.'); return; }
-    const normalizedHw = normalizeHomeworkMark(logHomework);
-    const trimmedHwNote = logHomeworkNote.trim();
-    if (!logProgress.trim() && !logAttitude.trim() && !normalizedHw && !trimmedHwNote) {
-      alert('진도, 태도, 숙제 기호(○, △, ✕) 또는 오늘의 숙제를 입력·선택해 주세요.');
+    const isAbsent = logAttendance === 'absent';
+    const normalizedHw = isAbsent ? '' : normalizeHomeworkMark(logHomework);
+    const trimmedHwNote = isAbsent ? '' : logHomeworkNote.trim();
+    const trimmedReason = isAbsent ? logAbsenceReason.trim() : '';
+    if (!isAbsent && !logProgress.trim() && !logAttitude.trim() && !normalizedHw && !trimmedHwNote) {
+      alert('진도, 태도, 숙제 기호(○, △, ✕) 또는 오늘의 숙제를 입력·선택해 주세요. (결석인 경우 결석 버튼을 눌러주세요)');
       return;
     }
     const resolvedGrade = logGrade === '전체' ? '미지정' : logGrade;
     const trimmedClass = logClassTime.trim();
+    const cleanName = logStudentName.trim();
     const payload = {
       date: logDate,
       teacher: logTeacher,
       classTime: trimmedClass,
       grade: resolvedGrade,
-      studentName: logStudentName.trim(),
-      progress: logProgress.trim(),
+      studentName: cleanName,
+      attendance: isAbsent ? 'absent' : 'present',
+      absenceReason: trimmedReason,
+      progress: isAbsent ? '' : logProgress.trim(),
       attitude: logAttitude.trim(),
       homework: normalizedHw,
       homeworkNote: trimmedHwNote,
       updatedAt: Date.now()
     };
 
+    let syncedMakeup = false;
     if (editingLogId) {
       await updateDoc(doc(db, LOGS_COLLECTION, editingLogId), payload);
       setEditingLogId(null);
-      showToast(`${logStudentName.trim()} 학생 일지가 수정되었습니다.`);
+      showToast(`${cleanName} 학생 일지가 수정되었습니다.`);
     } else {
-      await setDoc(doc(db, LOGS_COLLECTION, `log_${Date.now()}`), { ...payload, createdAt: Date.now() });
+      const now = Date.now();
+      await setDoc(doc(db, LOGS_COLLECTION, `log_${now}`), { ...payload, createdAt: now });
+      if (isAbsent && logSyncMakeup) {
+        const alreadyExists = makeups.some(m =>
+          m.studentName === cleanName &&
+          m.absenceDate === logDate &&
+          (resolvedGrade === '미지정' || m.grade === resolvedGrade)
+        );
+        if (!alreadyExists) {
+          const matchedStu = allRosterStudents.find(s => s.studentName === cleanName && (resolvedGrade === '미지정' || s.grade === resolvedGrade));
+          await setDoc(doc(db, MAKEUPS_COLLECTION, `makeup_${now}`), {
+            studentName: cleanName,
+            grade: resolvedGrade,
+            absenceDate: logDate,
+            absenceReason: trimmedReason || logAttitude.trim(),
+            makeupDateTime: '',
+            makeupTeacher: matchedStu?.assignedTeacher || logTeacher || '원장',
+            makeupContent: '',
+            status: 'pending',
+            createdAt: now
+          });
+          syncedMakeup = true;
+        }
+      }
       if (isDirector && resolvedGrade !== '미지정') {
-        const assignKey = `${logStudentName.trim()}_${resolvedGrade}`;
+        const assignKey = `${cleanName}_${resolvedGrade}`;
         const existing = studentTeachers[assignKey] || {};
         await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, assignKey), {
-          studentName: logStudentName.trim(), grade: resolvedGrade,
+          studentName: cleanName, grade: resolvedGrade,
           teacher: existing.teacher || logTeacher, classTime: trimmedClass || existing.classTime || '',
           updatedAt: Date.now()
         }, { merge: true });
       }
-      showToast(`${logStudentName.trim()} 학생 일일 일지가 저장되었습니다.`);
+      showToast(
+        syncedMakeup
+          ? `${cleanName} 학생 결석이 저장되고 결석·보강 목록에도 자동 등록되었습니다.`
+          : `${cleanName} 학생 일일 일지가 저장되었습니다.`
+      );
     }
     setLogStudentName('');
     setLogProgress('');
     setLogAttitude('');
     setLogHomework('');
     setLogHomeworkNote('');
+    setLogAttendance('present');
+    setLogAbsenceReason('');
+    setLogSyncMakeup(true);
   };
 
   const handleEditDailyLog = (log) => {
@@ -2205,6 +2301,9 @@ export default function App() {
     setLogClassTime(log.classTime || '');
     setLogGrade(log.grade || '초5');
     setLogStudentName(log.studentName || '');
+    setLogAttendance(log.attendance === 'absent' ? 'absent' : 'present');
+    setLogAbsenceReason(log.absenceReason || '');
+    setLogSyncMakeup(false);
     setLogProgress(log.progress || '');
     setLogAttitude(log.attitude || '');
     setLogHomework(normalizeHomeworkMark(log.homework));
@@ -3054,7 +3153,7 @@ export default function App() {
 
   const filledBatchStudentCount = useMemo(() => studentsInBatchClass.filter(stu => {
     const entry = batchEntries[stu.key];
-    return entry && ((entry.progress || '').trim() || (entry.attitude || '').trim() || normalizeHomeworkMark(entry.homework) || (entry.homeworkNote || '').trim());
+    return entry && (entry.attendance === 'absent' || (entry.progress || '').trim() || (entry.attitude || '').trim() || normalizeHomeworkMark(entry.homework) || (entry.homeworkNote || '').trim());
   }).length, [studentsInBatchClass, batchEntries]);
 
   const handleOpenStudentBooksTab = (studentName, grade) => {
@@ -5577,63 +5676,109 @@ export default function App() {
                           ) : (
                             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
                               {studentsInBatchClass.map(stu => {
-                                const entry = batchEntries[stu.key] || { progress: '', attitude: '', homework: '', homeworkNote: '' };
+                                const entry = batchEntries[stu.key] || { attendance: 'present', absenceReason: '', syncMakeup: true, progress: '', attitude: '', homework: '', homeworkNote: '' };
+                                const isAbsent = entry.attendance === 'absent';
                                 const usingBooks = stu.items.filter(i => i.studyStatus === 'using').map(i => i.bookTitle);
                                 return (
-                                  <div key={`batch_${stu.key}`} className="p-3.5 bg-white rounded-xl border border-slate-200 shadow-2xs space-y-2">
-                                    <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-slate-100">
-                                      <div className="flex items-center gap-1.5 min-w-0">
+                                  <div key={`batch_${stu.key}`} className={`p-3.5 rounded-xl border shadow-2xs space-y-2 transition-colors ${isAbsent ? 'bg-rose-50/85 border-rose-300' : 'bg-white border-slate-200'}`}>
+                                    <div className={`flex items-center justify-between gap-1 pb-1.5 border-b ${isAbsent ? 'border-rose-200/80' : 'border-slate-100'}`}>
+                                      <div className="flex items-center gap-1 min-w-0">
                                         <span className="font-extrabold text-sm text-slate-900 truncate">{stu.studentName}</span>
                                         <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{stu.grade}</span>
                                       </div>
                                       <div className="flex items-center gap-1 shrink-0">
                                         <button
                                           type="button"
-                                          onClick={() => handleFillPreviousLog(stu)}
-                                          className="text-[11px] px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-semibold"
+                                          onClick={() => handleToggleBatchAttendance(stu.key)}
+                                          className={`text-[11px] px-2 py-0.5 rounded-md font-extrabold border transition-colors ${
+                                            isAbsent
+                                              ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                                              : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300'
+                                          }`}
+                                          title="클릭하여 출석/결석 전환"
                                         >
-                                          직전 불러오기
+                                          {isAbsent ? '결석 ✓' : '출석'}
                                         </button>
+                                        {!isAbsent && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleFillPreviousLog(stu)}
+                                            className="text-[11px] px-1.5 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-semibold"
+                                            title="직전 수업 불러오기"
+                                          >
+                                            직전
+                                          </button>
+                                        )}
                                         <button
                                           type="button"
                                           onClick={() => handleOpenStudentBooksTab(stu.studentName, stu.grade)}
-                                          className="text-[11px] px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded font-semibold"
+                                          className="text-[11px] px-1.5 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded font-semibold"
                                         >
                                           교재
                                         </button>
                                       </div>
                                     </div>
-                                    {usingBooks.length > 0 && (
-                                      <div className="text-[11px] text-indigo-700 bg-indigo-50/70 px-2 py-1 rounded truncate" title={usingBooks.join(', ')}>
-                                        교재: {usingBooks.join(', ')}
+                                    {isAbsent ? (
+                                      <div className="space-y-2 pt-0.5">
+                                        <input
+                                          type="text"
+                                          placeholder="결석 사유 (예: 감기, 가족여행)"
+                                          value={entry.absenceReason || ''}
+                                          onChange={(e) => handleBatchFieldChange(stu.key, 'absenceReason', e.target.value)}
+                                          className="w-full px-2.5 py-1.5 bg-white border border-rose-300 rounded-lg text-xs font-semibold text-rose-900 focus:outline-none focus:border-rose-500"
+                                        />
+                                        <input
+                                          type="text"
+                                          placeholder="특이사항 · 메모 (선택)"
+                                          value={entry.attitude || ''}
+                                          onChange={(e) => handleBatchFieldChange(stu.key, 'attitude', e.target.value)}
+                                          className="w-full px-2.5 py-1.5 bg-white border border-rose-200 rounded-lg text-xs"
+                                        />
+                                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-rose-800 cursor-pointer select-none px-0.5">
+                                          <input
+                                            type="checkbox"
+                                            checked={entry.syncMakeup !== false}
+                                            onChange={(e) => handleBatchFieldChange(stu.key, 'syncMakeup', e.target.checked)}
+                                            className="rounded accent-rose-600"
+                                          />
+                                          결석·보강 목록에 자동 등록
+                                        </label>
                                       </div>
+                                    ) : (
+                                      <>
+                                        {usingBooks.length > 0 && (
+                                          <div className="text-[11px] text-indigo-700 bg-indigo-50/70 px-2 py-1 rounded truncate" title={usingBooks.join(', ')}>
+                                            교재: {usingBooks.join(', ')}
+                                          </div>
+                                        )}
+                                        <input
+                                          type="text"
+                                          placeholder="오늘 진도 (예: 개념원리 p.30~35)"
+                                          value={entry.progress}
+                                          onChange={(e) => handleBatchFieldChange(stu.key, 'progress', e.target.value)}
+                                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
+                                        />
+                                        <div className="grid grid-cols-12 gap-1.5 items-center">
+                                          <div className="col-span-5">
+                                            {renderHomeworkSelector(entry.homework, (mark) => handleToggleBatchHomework(stu.key, mark), true)}
+                                          </div>
+                                          <input
+                                            type="text"
+                                            placeholder="오늘의 숙제"
+                                            value={entry.homeworkNote}
+                                            onChange={(e) => handleBatchFieldChange(stu.key, 'homeworkNote', e.target.value)}
+                                            className="col-span-7 px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
+                                          />
+                                        </div>
+                                        <input
+                                          type="text"
+                                          placeholder="수업 태도 · 특이사항"
+                                          value={entry.attitude}
+                                          onChange={(e) => handleBatchFieldChange(stu.key, 'attitude', e.target.value)}
+                                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
+                                        />
+                                      </>
                                     )}
-                                    <input
-                                      type="text"
-                                      placeholder="오늘 진도 (예: 개념원리 p.30~35)"
-                                      value={entry.progress}
-                                      onChange={(e) => handleBatchFieldChange(stu.key, 'progress', e.target.value)}
-                                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
-                                    />
-                                    <div className="grid grid-cols-12 gap-1.5 items-center">
-                                      <div className="col-span-5">
-                                        {renderHomeworkSelector(entry.homework, (mark) => handleToggleBatchHomework(stu.key, mark), true)}
-                                      </div>
-                                      <input
-                                        type="text"
-                                        placeholder="오늘의 숙제"
-                                        value={entry.homeworkNote}
-                                        onChange={(e) => handleBatchFieldChange(stu.key, 'homeworkNote', e.target.value)}
-                                        className="col-span-7 px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
-                                      />
-                                    </div>
-                                    <input
-                                      type="text"
-                                      placeholder="수업 태도 · 특이사항"
-                                      value={entry.attitude}
-                                      onChange={(e) => handleBatchFieldChange(stu.key, 'attitude', e.target.value)}
-                                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
-                                    />
                                   </div>
                                 );
                               })}
@@ -5702,7 +5847,7 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
                         <input
                           type="text"
                           required
@@ -5719,31 +5864,84 @@ export default function App() {
                           className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
                         />
                         <div>
-                          <label className="block text-[11px] font-bold text-slate-500">숙제 수행 체크 (○ / △ / ✕)</label>
-                          {renderHomeworkSelector(logHomework, setLogHomework, true)}
+                          <label className="block text-[11px] font-bold text-slate-500 mb-1">출결 상태</label>
+                          <div className="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setLogAttendance('present')}
+                              className={`py-1.5 rounded-lg text-xs font-extrabold border transition-colors ${
+                                logAttendance !== 'absent'
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50'
+                              }`}
+                            >
+                              출석
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setLogAttendance('absent')}
+                              className={`py-1.5 rounded-lg text-xs font-extrabold border transition-colors ${
+                                logAttendance === 'absent'
+                                  ? 'bg-rose-600 text-white border-rose-600'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50'
+                              }`}
+                            >
+                              결석
+                            </button>
+                          </div>
                         </div>
+                        {logAttendance !== 'absent' ? (
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-500">숙제 수행 체크 (○ / △ / ✕)</label>
+                            {renderHomeworkSelector(logHomework, setLogHomework, true)}
+                          </div>
+                        ) : (
+                          <div className="flex items-center h-[38px]">
+                            {!editingLogId && (
+                              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={logSyncMakeup}
+                                  onChange={(e) => setLogSyncMakeup(e.target.checked)}
+                                  className="rounded accent-rose-600"
+                                />
+                                결석·보강 자동 등록
+                              </label>
+                            )}
+                          </div>
+                        )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {logAttendance === 'absent' ? (
                         <input
                           type="text"
-                          placeholder="오늘 수업 진도"
-                          value={logProgress}
-                          onChange={(e) => setLogProgress(e.target.value)}
-                          className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                          placeholder="결석 사유 (예: 감기, 가족여행, 학교행사)"
+                          value={logAbsenceReason}
+                          onChange={(e) => setLogAbsenceReason(e.target.value)}
+                          className="w-full px-3 py-2 bg-rose-50/70 border border-rose-300 rounded-lg text-sm font-semibold text-rose-900 focus:bg-white focus:outline-none focus:border-rose-500"
                         />
-                        <input
-                          type="text"
-                          placeholder="오늘의 숙제 (다음 시간 과제)"
-                          value={logHomeworkNote}
-                          onChange={(e) => setLogHomeworkNote(e.target.value)}
-                          className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                        />
-                      </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="text"
+                            placeholder="오늘 수업 진도"
+                            value={logProgress}
+                            onChange={(e) => setLogProgress(e.target.value)}
+                            className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                          />
+                          <input
+                            type="text"
+                            placeholder="오늘의 숙제 (다음 시간 과제)"
+                            value={logHomeworkNote}
+                            onChange={(e) => setLogHomeworkNote(e.target.value)}
+                            className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                          />
+                        </div>
+                      )}
 
                       <textarea
                         rows={2}
-                        placeholder="수업 태도 및 특이사항"
+                        placeholder={logAttendance === 'absent' ? '결석 관련 메모 및 특이사항 (선택)' : '수업 태도 및 특이사항'}
                         value={logAttitude}
                         onChange={(e) => setLogAttitude(e.target.value)}
                         className="w-full p-2.5 border border-slate-300 rounded-lg text-sm"
@@ -5760,14 +5958,17 @@ export default function App() {
                               setLogAttitude('');
                               setLogHomework('');
                               setLogHomeworkNote('');
+                              setLogAttendance('present');
+                              setLogAbsenceReason('');
+                              setLogSyncMakeup(true);
                             }}
                             className="px-4 py-2.5 bg-slate-200 text-slate-700 rounded-xl text-sm font-bold"
                           >
                             취소
                           </button>
                         )}
-                        <button type="submit" className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-sm">
-                          {editingLogId ? '수정 내용 저장하기' : '일일 수업일지 저장하기'}
+                        <button type="submit" className={`flex-1 text-white font-bold py-2.5 rounded-xl text-sm ${logAttendance === 'absent' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}>
+                          {editingLogId ? '수정 내용 저장하기' : logAttendance === 'absent' ? '결석 기록 저장하기' : '일일 수업일지 저장하기'}
                         </button>
                       </div>
                     </form>
@@ -5948,8 +6149,11 @@ export default function App() {
                                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
                                       {cg.students.map((stu) => {
                                         const latest = stu.latestLog;
+                                        const latestIsAbsent = latest?.attendance === 'absent';
                                         const latestHwMark = latest ? normalizeHomeworkMark(latest.homework) : '';
-                                        const hasHwSymbol = ['○', '△', '✕'].includes(latestHwMark);
+                                        const hasHwSymbol = !latestIsAbsent && ['○', '△', '✕'].includes(latestHwMark);
+                                        const absentCount = stu.logs.filter(l => l.attendance === 'absent').length;
+                                        const presentCount = stu.logs.length - absentCount;
                                         return (
                                           <button
                                             key={`log_stu_${section.teacher}_${stu.key}`}
@@ -5967,9 +6171,20 @@ export default function App() {
                                                 <span className="font-extrabold text-sm text-slate-900 group-hover:underline truncate">{stu.studentName}</span>
                                                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white/90 text-slate-700 border border-slate-200/80 shrink-0">{stu.grade}</span>
                                               </div>
-                                              {hasHwSymbol && renderHomeworkDisplayBadge(latest.homework)}
+                                              <div className="flex items-center gap-1 shrink-0">
+                                                {latestIsAbsent ? (
+                                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-rose-600 text-white">결석</span>
+                                                ) : (
+                                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">출석</span>
+                                                )}
+                                                {hasHwSymbol && renderHomeworkDisplayBadge(latest.homework)}
+                                              </div>
                                             </div>
-                                            {latest?.progress ? (
+                                            {latestIsAbsent ? (
+                                              <div className="text-[11px] font-semibold text-rose-700 truncate">
+                                                결석{latest?.absenceReason ? `: ${latest.absenceReason}` : latest?.attitude ? `: ${latest.attitude}` : ''}
+                                              </div>
+                                            ) : latest?.progress ? (
                                               <div className="text-[11px] text-slate-700 truncate">
                                                 {latest.progress}
                                               </div>
@@ -5980,7 +6195,10 @@ export default function App() {
                                             )}
                                             <div className={`flex items-center justify-between text-[10px] text-slate-500 pt-1 border-t ${clsTheme.divider}`}>
                                               <span>최근 {latest?.date ? latest.date.slice(5) : '-'}</span>
-                                              <span className={`font-extrabold ${clsTheme.accent}`}>{stu.logs.length}건 ›</span>
+                                              <span className="flex items-center gap-1">
+                                                {absentCount > 0 && <span className="font-extrabold text-rose-600">결석 {absentCount}</span>}
+                                                <span className={`font-extrabold ${clsTheme.accent}`}>출석 {presentCount} ›</span>
+                                              </span>
                                             </div>
                                           </button>
                                         );
@@ -6046,17 +6264,24 @@ export default function App() {
 
                                   {!isDateCollapsed && (
                                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                                      {dg.logs.map((log) => (
-                                        <div key={log.id} className={`p-3.5 rounded-xl border shadow-2xs flex flex-col justify-between gap-2 ${clsTheme.card}`}>
+                                      {dg.logs.map((log) => {
+                                        const isAbsentLog = log.attendance === 'absent';
+                                        return (
+                                        <div key={log.id} className={`p-3.5 rounded-xl border shadow-2xs flex flex-col justify-between gap-2 ${isAbsentLog ? 'bg-rose-50/85 border-rose-300' : clsTheme.card}`}>
                                           <div className="space-y-1.5">
-                                            <div className={`flex items-center justify-between gap-1 pb-1.5 border-b ${clsTheme.divider}`}>
-                                              <div className="flex items-center gap-1.5 min-w-0">
+                                            <div className={`flex items-center justify-between gap-1 pb-1.5 border-b ${isAbsentLog ? 'border-rose-200/80' : clsTheme.divider}`}>
+                                              <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                                 <span className="font-extrabold text-sm text-slate-900 shrink-0">{log.studentName}</span>
                                                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{log.grade}</span>
-                                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 shrink-0">{log.teacher}</span>
+                                                {isAbsentLog ? (
+                                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-rose-600 text-white shrink-0">결석</span>
+                                                ) : (
+                                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0">출석</span>
+                                                )}
+                                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 text-slate-700 border border-slate-200/80 shrink-0">{log.teacher}</span>
                                               </div>
                                               <div className="flex items-center gap-1 shrink-0">
-                                                {['○', '△', '✕'].includes(normalizeHomeworkMark(log.homework)) && renderHomeworkDisplayBadge(log.homework)}
+                                                {!isAbsentLog && ['○', '△', '✕'].includes(normalizeHomeworkMark(log.homework)) && renderHomeworkDisplayBadge(log.homework)}
                                                 <button type="button" onClick={() => handleEditDailyLog(log)} className="p-1 text-slate-400 hover:text-indigo-600" title="수정">
                                                   <Edit3 className="w-3.5 h-3.5" />
                                                 </button>
@@ -6065,6 +6290,11 @@ export default function App() {
                                                 </button>
                                               </div>
                                             </div>
+                                            {isAbsentLog && (
+                                              <div className="text-xs font-bold text-rose-700">
+                                                [결석]{log.absenceReason ? ` ${log.absenceReason}` : ' 결석 처리됨'}
+                                              </div>
+                                            )}
                                             {log.progress && (
                                               <div className="text-xs text-slate-800">
                                                 <span className="font-bold text-indigo-700 mr-1">[진도]</span>{log.progress}
@@ -6077,13 +6307,14 @@ export default function App() {
                                               </div>
                                             )}
                                             {log.attitude && (
-                                              <div className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-100">
+                                              <div className="text-xs text-slate-600 bg-white/80 p-2 rounded-lg border border-slate-200/70">
                                                 {log.attitude}
                                               </div>
                                             )}
                                           </div>
                                         </div>
-                                      ))}
+                                        );
+                                      })}
                                     </div>
                                   )}
                                 </div>
@@ -6749,10 +6980,16 @@ export default function App() {
                 });
 
               const hwCounts = { '○': 0, '△': 0, '✕': 0 };
+              let absentTotal = 0;
               stuLogs.forEach(l => {
-                const mk = normalizeHomeworkMark(l.homework);
-                if (hwCounts[mk] !== undefined) hwCounts[mk] += 1;
+                if (l.attendance === 'absent') {
+                  absentTotal += 1;
+                } else {
+                  const mk = normalizeHomeworkMark(l.homework);
+                  if (hwCounts[mk] !== undefined) hwCounts[mk] += 1;
+                }
               });
+              const presentTotal = stuLogs.length - absentTotal;
               const theme = getStaffTheme(selectedLogStudent.teacher);
 
               return (
@@ -6768,7 +7005,9 @@ export default function App() {
                         <span className={`text-xs font-bold px-2 py-0.5 rounded border ${theme.badge}`}>{selectedLogStudent.teacher}</span>
                       </div>
                       <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-                        <span className="font-bold text-slate-700">누적 일지 {stuLogs.length}건</span>
+                        <span className="font-bold text-slate-700">총 {stuLogs.length}회</span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">출석 {presentTotal}</span>
+                        <span className={`px-1.5 py-0.5 rounded border font-bold ${absentTotal > 0 ? 'bg-rose-100 text-rose-700 border-rose-300' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>결석 {absentTotal}</span>
                         <span>·</span>
                         <span className="text-emerald-700 font-bold">○ {hwCounts['○']}</span>
                         <span className="text-amber-700 font-bold">△ {hwCounts['△']}</span>
@@ -6786,18 +7025,24 @@ export default function App() {
                       <div className="text-center py-10 text-xs text-slate-400">표시할 수업 일지가 없습니다.</div>
                     ) : (
                       stuLogs.map((log) => {
+                        const isAbsentLog = log.attendance === 'absent';
                         const hwMark = normalizeHomeworkMark(log.homework);
-                        const hasHwSymbol = ['○', '△', '✕'].includes(hwMark);
+                        const hasHwSymbol = !isAbsentLog && ['○', '△', '✕'].includes(hwMark);
                         return (
-                          <div key={`stu_modal_log_${log.id}`} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
-                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70">
+                          <div key={`stu_modal_log_${log.id}`} className={`p-3.5 rounded-xl border space-y-2 ${isAbsentLog ? 'border-rose-300 bg-rose-50/75' : 'border-slate-200 bg-slate-50/60'}`}>
+                            <div className={`flex items-center justify-between gap-2 pb-1.5 border-b ${isAbsentLog ? 'border-rose-200/80' : 'border-slate-200/70'}`}>
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-extrabold text-xs text-slate-800 flex items-center gap-1">
-                                  <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                                  <Calendar className={`w-3.5 h-3.5 ${isAbsentLog ? 'text-rose-600' : 'text-emerald-600'}`} />
                                   {log.date || '날짜 미지정'}
                                 </span>
+                                {isAbsentLog ? (
+                                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-600 text-white">결석</span>
+                                ) : (
+                                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">출석</span>
+                                )}
                                 {log.teacher && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{log.teacher}</span>
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white text-slate-700 border border-slate-200">{log.teacher}</span>
                                 )}
                                 {log.classTime && (
                                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white text-slate-500 border border-slate-200">{log.classTime}</span>
@@ -6827,15 +7072,20 @@ export default function App() {
                               </div>
                             </div>
 
+                            {isAbsentLog && (
+                              <div className="text-xs font-bold text-rose-700 leading-relaxed">
+                                <span className="mr-1">[결석 사유]</span>{log.absenceReason || '사유 미입력'}
+                              </div>
+                            )}
                             {log.progress && (
                               <div className="text-xs text-slate-800 leading-relaxed">
                                 <span className="font-bold text-indigo-700 mr-1">[진도]</span>{log.progress}
                               </div>
                             )}
-                            {(log.homeworkNote || (log.homework && !hasHwSymbol)) && (
+                            {(log.homeworkNote || (!isAbsentLog && log.homework && !hasHwSymbol)) && (
                               <div className="text-xs text-slate-800 leading-relaxed">
                                 <span className="font-bold text-emerald-700 mr-1">[숙제]</span>
-                                {[log.homeworkNote, !hasHwSymbol ? log.homework : ''].filter(Boolean).join(' · ')}
+                                {[log.homeworkNote, !isAbsentLog && !hasHwSymbol ? log.homework : ''].filter(Boolean).join(' · ')}
                               </div>
                             )}
                             {log.attitude && (
