@@ -1438,7 +1438,7 @@ export default function App() {
     if (!isDirector) return;
     const teacherStudents = allRosterStudents.filter(s => s.assignedTeacher === ttTeacher && s.classTime);
     if (teacherStudents.length === 0) {
-      alert(`${ttTeacher} 담당으로 반(예: 월수금3)이 배정된 학생이 없습니다.\n[학생 등록·배정] 탭에서 먼저 반을 입력해 주세요.`);
+      alert(`${ttTeacher} 담당으로 반(예: 월수금3)이 배정된 학생이 없습니다.\n[학생 명단] 탭에서 먼저 반을 입력해 주세요.`);
       return;
     }
     if ((currentTimetableDoc.blocks || []).length > 0) {
@@ -3636,7 +3636,7 @@ export default function App() {
             <FileText className="w-4 h-4" />월말 보고서
           </button>
           <button onClick={() => setActiveTab('assign')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'assign' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'}`}>
-            <UserCheck className="w-4 h-4" />{isDirector ? `학생 등록·배정 (${allRosterStudents.length})` : `학생 명단 (${allRosterStudents.length})`}
+            <UserCheck className="w-4 h-4" />학생 명단 ({allRosterStudents.length})
           </button>
         </div>
       </header>
@@ -6043,7 +6043,7 @@ export default function App() {
                         </div>
 
                         {availableClasses.length === 0 ? (
-                          <span className="text-xs text-slate-400">등록된 반이 없습니다. [학생 등록·배정] 탭에서 반을 먼저 배정해 주세요.</span>
+                          <span className="text-xs text-slate-400">등록된 반이 없습니다. [학생 명단] 탭에서 반을 먼저 배정해 주세요.</span>
                         ) : (
                           <div className="space-y-2">
                             {availableClassesByTeacher.map(({ teacher, classes }) => {
