@@ -224,6 +224,42 @@ const formatBirthdayLabel = (stu) => {
   return sg ? `${stu.studentName}(${sg})생일` : `${stu.studentName} 생일`;
 };
 
+const formatTimetableStudentToken = (studentName, grade) => {
+  const name = (studentName || '').trim();
+  const num = (grade || '').replace(/[^0-9]/g, '');
+  return num ? `${name}${num}` : name;
+};
+
+const extractTimetableRawTokens = (text) =>
+  (text || '')
+    .split(/[,\n]+/)
+    .map(t => t.trim())
+    .filter(Boolean);
+
+const tokenMatchesTimetableStudent = (token, studentName, grade, hasHomonym = false) => {
+  const cleanTok = (token || '').trim();
+  const name = (studentName || '').trim();
+  if (!cleanTok || !name) return false;
+  const num = (grade || '').replace(/[^0-9]/g, '');
+  const exactWithNum = num ? `${name}${num}` : name;
+  if (cleanTok === exactWithNum) return true;
+  if (num && (cleanTok === `${name}(${num})` || cleanTok === `${name}(${grade})`)) return true;
+  if (cleanTok === name && (!hasHomonym || !num)) return true;
+  return false;
+};
+
+const textContainsTimetableStudent = (text, studentName, grade, hasHomonym = false) => {
+  const commaTokens = extractTimetableRawTokens(text);
+  for (const tok of commaTokens) {
+    if (tokenMatchesTimetableStudent(tok, studentName, grade, hasHomonym)) return true;
+    if (tok.includes(' ')) {
+      const subTokens = tok.split(/\s+/).filter(Boolean);
+      if (subTokens.some(st => tokenMatchesTimetableStudent(st, studentName, grade, hasHomonym))) return true;
+    }
+  }
+  return false;
+};
+
 const STAFF_LIST = ['원장', '박수민T', '최유민T', '임옥선T', '문세영T'];
 const MAKEUP_TEACHER_ORDER = ['원장', '문세영T', '최유민T', '박수민T', '임옥선T'];
 
@@ -736,6 +772,11 @@ export default function App() {
   const [blockLabel, setBlockLabel] = useState('');
   const [blockColor, setBlockColor] = useState('pink');
   const [blockStudentsText, setBlockStudentsText] = useState('');
+  const [showBlockStudentPicker, setShowBlockStudentPicker] = useState(true);
+  const [blockPickerSearch, setBlockPickerSearch] = useState('');
+  const [blockPickerOnlyUnplaced, setBlockPickerOnlyUnplaced] = useState(false);
+  const [expandedTtPickerGroups, setExpandedTtPickerGroups] = useState({});
+  const [showTtPlacementSummary, setShowTtPlacementSummary] = useState(false);
 
   const [waitName, setWaitName] = useState('');
   const [waitSchool, setWaitSchool] = useState('');
@@ -882,6 +923,7 @@ export default function App() {
       setChatAuthorFilter('전체');
       setChatSearchQuery('');
       setTtIsDraftMode(false);
+      setShowTtPlacementSummary(false);
     }
   }, [currentUser]);
 
@@ -1064,6 +1106,7 @@ export default function App() {
     birthdayPopupShownRef.current = '';
     setShowBirthdayPopup(false);
     setTtIsDraftMode(false);
+    setShowTtPlacementSummary(false);
     sessionStorage.removeItem('academy_user');
     setCurrentUser('');
     setPinInput('');
@@ -1323,6 +1366,10 @@ export default function App() {
     setBlockLabel('');
     setBlockColor('pink');
     setBlockStudentsText('');
+    setShowBlockStudentPicker(true);
+    setBlockPickerSearch('');
+    setBlockPickerOnlyUnplaced(false);
+    setExpandedTtPickerGroups(MAKEUP_TEACHER_ORDER.includes(ttTeacher) ? { [ttTeacher]: true } : { '대기학생': true });
     setShowBlockModal(true);
   };
 
@@ -1334,6 +1381,10 @@ export default function App() {
     setBlockLabel(block.label || '');
     setBlockColor(block.color || 'pink');
     setBlockStudentsText(block.studentsText || '');
+    setShowBlockStudentPicker(true);
+    setBlockPickerSearch('');
+    setBlockPickerOnlyUnplaced(false);
+    setExpandedTtPickerGroups(MAKEUP_TEACHER_ORDER.includes(ttTeacher) ? { [ttTeacher]: true } : { '대기학생': true });
     setShowBlockModal(true);
   };
 
@@ -2656,6 +2707,133 @@ export default function App() {
     }
     return true;
   }), [waitlist, gradeFilter, searchQuery]);
+
+  const timetablePickerData = useMemo(() => {
+    const combined = [];
+    const seenKeys = new Set();
+
+    allRosterStudents.forEach(stu => {
+      const key = `roster_${stu.key}`;
+      seenKeys.add(`${stu.studentName}_${stu.grade}`);
+      combined.push({
+        id: key,
+        studentName: stu.studentName,
+        grade: stu.grade || '미지정',
+        token: formatTimetableStudentToken(stu.studentName, stu.grade),
+        group: stu.assignedTeacher || '미배정',
+        isWaitlist: false
+      });
+    });
+
+    waitlist.forEach(w => {
+      const name = (w.studentName || '').trim();
+      const grade = (w.grade || '미지정').trim();
+      if (!name) return;
+      combined.push({
+        id: `wait_${w.id}`,
+        studentName: name,
+        grade,
+        token: formatTimetableStudentToken(name, grade),
+        group: '대기학생',
+        isWaitlist: true
+      });
+    });
+
+    const nameCountMap = {};
+    combined.forEach(s => {
+      nameCountMap[s.studentName] = (nameCountMap[s.studentName] || 0) + 1;
+    });
+
+    const activeSource = isDraftTimetableActive ? draftTimetables : timetables;
+    const dayKoMap = { MON: '월', TUE: '화', WED: '수', THU: '목', FRI: '금', SAT: '토' };
+
+    const enriched = combined.map(stu => {
+      const hasHomonym = (nameCountMap[stu.studentName] || 0) > 1;
+      const inCurrentBlock = showBlockModal
+        ? textContainsTimetableStudent(blockStudentsText, stu.studentName, stu.grade, hasHomonym)
+        : false;
+
+      const placements = [];
+      Object.entries(activeSource || {}).forEach(([tKey, tDoc]) => {
+        if (!isDraftTimetableActive && !MAKEUP_TEACHER_ORDER.includes(tKey)) return;
+        (tDoc?.blocks || []).forEach(blk => {
+          const isEditingThisExactBlock = showBlockModal && tKey === ttTeacher && editingBlockId && blk.id === editingBlockId;
+          if (isEditingThisExactBlock) return;
+          if (textContainsTimetableStudent(blk.studentsText, stu.studentName, stu.grade, hasHomonym)) {
+            const dStr = (blk.days || [blk.day]).map(d => dayKoMap[d] || '').join('');
+            placements.push({
+              teacher: tKey,
+              isSameTeacher: tKey === ttTeacher,
+              label: `${tKey} ${dStr} ${blk.timeStr || ''}`.trim()
+            });
+          }
+        });
+      });
+
+      const otherTeacherPlacements = placements.filter(p => !p.isSameTeacher);
+      const sameTeacherPlacements = placements.filter(p => p.isSameTeacher);
+      const totalPlacements = placements.length + (inCurrentBlock ? 1 : 0);
+
+      return {
+        ...stu,
+        hasHomonym,
+        inCurrentBlock,
+        placements,
+        sameTeacherPlacements,
+        otherTeacherPlacements,
+        totalPlacements,
+        isPlacedAnywhere: totalPlacements > 0,
+        hasOtherTeacherOverlap: otherTeacherPlacements.length > 0 && (inCurrentBlock || sameTeacherPlacements.length > 0)
+      };
+    });
+
+    const groupOrder = [...MAKEUP_TEACHER_ORDER, '미배정', '대기학생'];
+    const groups = groupOrder
+      .map(groupName => {
+        const items = enriched
+          .filter(s => s.group === groupName)
+          .sort((a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName, 'ko'));
+        const placedCount = items.filter(s => s.isPlacedAnywhere).length;
+        return {
+          groupName,
+          items,
+          placedCount,
+          unplacedCount: items.length - placedCount
+        };
+      })
+      .filter(g => g.items.length > 0);
+
+    const totalCount = enriched.length;
+    const totalPlaced = enriched.filter(s => s.isPlacedAnywhere).length;
+    const totalUnplaced = totalCount - totalPlaced;
+    const totalCrossDuplicates = enriched.filter(s => s.otherTeacherPlacements.length > 0 && (s.inCurrentBlock || s.sameTeacherPlacements.length > 0)).length;
+
+    return { groups, totalCount, totalPlaced, totalUnplaced, totalCrossDuplicates };
+  }, [allRosterStudents, waitlist, isDraftTimetableActive, draftTimetables, timetables, ttTeacher, showBlockModal, editingBlockId, blockStudentsText]);
+
+  const handleToggleStudentInBlock = (stu) => {
+    const rawTokens = extractTimetableRawTokens(blockStudentsText);
+    const exists = textContainsTimetableStudent(blockStudentsText, stu.studentName, stu.grade, stu.hasHomonym);
+
+    if (exists) {
+      const nextTokens = [];
+      rawTokens.forEach(tok => {
+        if (tokenMatchesTimetableStudent(tok, stu.studentName, stu.grade, stu.hasHomonym)) {
+          return;
+        }
+        if (tok.includes(' ')) {
+          const keptSubs = tok.split(/\s+/).filter(Boolean).filter(st => !tokenMatchesTimetableStudent(st, stu.studentName, stu.grade, stu.hasHomonym));
+          if (keptSubs.length > 0) nextTokens.push(keptSubs.join(' '));
+        } else {
+          nextTokens.push(tok);
+        }
+      });
+      setBlockStudentsText(nextTokens.join(', '));
+    } else {
+      const nextTokens = [...rawTokens, stu.token];
+      setBlockStudentsText(nextTokens.join(', '));
+    }
+  };
 
   const handleSaveMonthlyDraft = async (item, text) => {
     await setDoc(doc(db, REPORTS_COLLECTION, item.draftId), {
@@ -4617,6 +4795,19 @@ export default function App() {
                 </div>
                 {isDirector && (
                   <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setShowTtPlacementSummary(!showTtPlacementSummary)}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors ${
+                        showTtPlacementSummary
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                      }`}
+                    >
+                      <Lock className="w-3 h-3" />
+                      배치 현황 (미배치 {timetablePickerData.totalUnplaced}명)
+                      {showTtPlacementSummary ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
                     {!isProspectiveTtSelected && (
                       <button type="button" onClick={handleSyncTimetableFromRoster} className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5">
                         <Wand2 className="w-3.5 h-3.5" />학생 배정 명단에서 자동 불러오기
@@ -4628,6 +4819,68 @@ export default function App() {
                   </div>
                 )}
               </div>
+
+              {isDirector && showTtPlacementSummary && (
+                <div className="pt-3 border-t border-slate-200/80 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-extrabold text-slate-800">
+                        {isDraftTimetableActive ? '🔒 예비 시간표 전체 배치 현황' : '현재 시간표 전체 배치 현황'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                        배치됨 {timetablePickerData.totalPlaced}명
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full font-bold ${timetablePickerData.totalUnplaced > 0 ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-600'}`}>
+                        미배치 {timetablePickerData.totalUnplaced}명
+                      </span>
+                      {timetablePickerData.totalCrossDuplicates > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
+                          타선생님 중복 {timetablePickerData.totalCrossDuplicates}명
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-400">수업 블록을 클릭하면 학생 리스트에서 바로 추가·제외할 수 있습니다</span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {timetablePickerData.groups.map(grp => {
+                      const gTheme = grp.groupName === '대기학생'
+                        ? { badge: 'bg-purple-100 text-purple-900 border-purple-300' }
+                        : getStaffTheme(grp.groupName);
+                      return (
+                        <div key={`tt_sum_${grp.groupName}`} className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className={`px-2 py-0.5 rounded-md border font-extrabold ${gTheme.badge}`}>{grp.groupName}</span>
+                            <span className="text-[11px] font-bold text-slate-500">
+                              배치 {grp.placedCount}/{grp.items.length}
+                              {grp.unplacedCount > 0 && <span className="text-rose-600 ml-1">(미배치 {grp.unplacedCount})</span>}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {grp.items.map(stu => {
+                              const placedTip = stu.placements.map(p => p.label).join(' / ');
+                              return (
+                                <span
+                                  key={`tt_sum_s_${stu.id}`}
+                                  title={placedTip ? `배치 위치: ${placedTip}` : '아직 어느 시간표에도 배치되지 않음'}
+                                  className={`px-1.5 py-0.5 rounded text-[11px] font-bold border ${
+                                    stu.hasOtherTeacherOverlap
+                                      ? 'bg-amber-100 text-amber-950 border-amber-400'
+                                      : stu.isPlacedAnywhere
+                                      ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                                      : 'bg-rose-50 text-rose-700 border-rose-300'
+                                  }`}
+                                >
+                                  {stu.isPlacedAnywhere ? '✓ ' : ''}{stu.token}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className={`bg-white rounded-2xl border-2 shadow-sm overflow-x-auto ${isDraftTimetableActive ? 'border-violet-600' : 'border-slate-800'}`}>
@@ -7296,10 +7549,13 @@ export default function App() {
 
       {showBlockModal && isDirector && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setShowBlockModal(false)}>
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold text-base text-slate-900">
                 {editingBlockId ? '수업 블록 수정' : '새 수업 블록 추가'}
+                <span className="ml-2 text-xs font-bold text-indigo-600">
+                  ({isDraftTimetableActive ? `🔒 예비 · ${ttTeacher}` : ttTeacher})
+                </span>
               </h3>
               <button type="button" onClick={() => setShowBlockModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
@@ -7365,14 +7621,203 @@ export default function App() {
                   ))}
                 </div>
               </div>
+
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/35 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowBlockStudentPicker(!showBlockStudentPicker)}
+                  className="w-full px-3.5 py-2.5 bg-indigo-50/90 hover:bg-indigo-100/70 flex items-center justify-between gap-2 text-left transition-colors"
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Users className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span className="text-xs font-extrabold text-indigo-950">
+                      전체 학생 · 대기학생 리스트에서 클릭해 넣기
+                    </span>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white text-emerald-700 border border-emerald-200">
+                      배치 {timetablePickerData.totalPlaced}/{timetablePickerData.totalCount}
+                    </span>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
+                      미배치 {timetablePickerData.totalUnplaced}
+                    </span>
+                  </div>
+                  <span className="text-xs font-bold text-indigo-700 flex items-center gap-0.5 shrink-0">
+                    {showBlockStudentPicker ? <>접기 <ChevronUp className="w-4 h-4" /></> : <>열기 <ChevronDown className="w-4 h-4" /></>}
+                  </span>
+                </button>
+
+                {showBlockStudentPicker && (
+                  <div className="p-3 space-y-2.5 bg-white">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="relative flex-1 min-w-[140px]">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          placeholder="학생 이름 검색..."
+                          value={blockPickerSearch}
+                          onChange={(e) => setBlockPickerSearch(e.target.value)}
+                          className="w-full pl-8 pr-6 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:outline-none focus:border-indigo-500"
+                        />
+                        {blockPickerSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setBlockPickerSearch('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setBlockPickerOnlyUnplaced(!blockPickerOnlyUnplaced)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border whitespace-nowrap transition-colors ${
+                          blockPickerOnlyUnplaced
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                        }`}
+                      >
+                        미배치만 ({timetablePickerData.totalUnplaced})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allOpen = timetablePickerData.groups.every(g => expandedTtPickerGroups[g.groupName]);
+                          if (allOpen) {
+                            setExpandedTtPickerGroups({});
+                          } else {
+                            const next = {};
+                            timetablePickerData.groups.forEach(g => { next[g.groupName] = true; });
+                            setExpandedTtPickerGroups(next);
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 whitespace-nowrap"
+                      >
+                        {timetablePickerData.groups.every(g => expandedTtPickerGroups[g.groupName]) ? '모두 접기' : '모두 열기'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap text-[10px] font-bold text-slate-500 px-0.5">
+                      <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-indigo-600 inline-block"></span>이 블록 포함</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-emerald-100 border border-emerald-400 inline-block"></span>다른 시간표 배치됨</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-amber-100 border border-amber-400 inline-block"></span>타선생님 배치(중복주의)</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-white border border-rose-400 inline-block"></span>미배치(빠짐)</span>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+                      {timetablePickerData.groups.map(grp => {
+                        const q = blockPickerSearch.trim();
+                        const visibleItems = grp.items.filter(stu => {
+                          if (q && !stu.studentName.includes(q) && !stu.token.includes(q)) return false;
+                          if (blockPickerOnlyUnplaced && stu.isPlacedAnywhere && !stu.inCurrentBlock) return false;
+                          return true;
+                        });
+                        if (q && visibleItems.length === 0) return null;
+
+                        const isOpen = Boolean(q) || blockPickerOnlyUnplaced || Boolean(expandedTtPickerGroups[grp.groupName]);
+                        const gBadge = grp.groupName === '대기학생'
+                          ? 'bg-purple-100 text-purple-900 border-purple-300'
+                          : getStaffTheme(grp.groupName).badge;
+
+                        return (
+                          <div key={`tt_pick_grp_${grp.groupName}`} className="rounded-xl border border-slate-200 overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedTtPickerGroups(prev => ({ ...prev, [grp.groupName]: !prev[grp.groupName] }))}
+                              className="w-full px-3 py-1.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between gap-2 text-left"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span className={`px-2 py-0.5 rounded-md border text-[11px] font-extrabold ${gBadge}`}>
+                                  {grp.groupName}
+                                </span>
+                                <span className="text-[11px] font-bold text-slate-600">
+                                  배치 {grp.placedCount}/{grp.items.length}
+                                </span>
+                                {grp.unplacedCount > 0 && (
+                                  <span className="text-[10px] font-extrabold text-rose-600">
+                                    (미배치 {grp.unplacedCount})
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-slate-400">
+                                {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                              </span>
+                            </button>
+
+                            {isOpen && (
+                              <div className="p-2 bg-white flex flex-wrap gap-1.5">
+                                {visibleItems.length === 0 ? (
+                                  <span className="text-[11px] text-slate-400 px-1">표시할 학생이 없습니다.</span>
+                                ) : (
+                                  visibleItems.map(stu => {
+                                    const placedElsewhere = stu.placements.length > 0;
+                                    const hasOtherTeacher = stu.otherTeacherPlacements.length > 0;
+                                    const tipText = stu.inCurrentBlock
+                                      ? '이 블록에 포함됨 (클릭 시 제외)'
+                                      : placedElsewhere
+                                      ? `이미 배치됨: ${stu.placements.map(p => p.label).join(' / ')} (클릭 시 이 블록에도 추가)`
+                                      : '미배치 학생 (클릭 시 이 블록에 추가)';
+
+                                    const btnStyle = stu.inCurrentBlock
+                                      ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
+                                      : hasOtherTeacher
+                                      ? 'bg-amber-100 text-amber-950 border-amber-400 hover:bg-amber-200/80'
+                                      : placedElsewhere
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                                      : 'bg-white text-slate-800 border-rose-300 hover:border-indigo-500 hover:bg-indigo-50/50';
+
+                                    return (
+                                      <button
+                                        key={`tt_pick_stu_${stu.id}`}
+                                        type="button"
+                                        onClick={() => handleToggleStudentInBlock(stu)}
+                                        title={tipText}
+                                        className={`px-2 py-1 rounded-lg text-xs font-bold border transition-all inline-flex items-center gap-1 ${btnStyle}`}
+                                      >
+                                        {stu.inCurrentBlock && <Check className="w-3 h-3 shrink-0" />}
+                                        <span>{stu.token}</span>
+                                        {stu.isWaitlist && (
+                                          <span className={`text-[9px] px-1 rounded font-extrabold ${stu.inCurrentBlock ? 'bg-white/25 text-white' : 'bg-purple-100 text-purple-800'}`}>
+                                            대기
+                                          </span>
+                                        )}
+                                        {!stu.inCurrentBlock && placedElsewhere && (
+                                          <span className={`text-[9px] px-1 rounded font-extrabold ${hasOtherTeacher ? 'bg-amber-300/80 text-amber-950' : 'bg-emerald-200/80 text-emerald-900'}`}>
+                                            {hasOtherTeacher ? '타T' : `${stu.placements.length}곳`}
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">학생 명단</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-600">학생 명단 (위 리스트 클릭 시 자동 입력 · 직접 수정도 가능)</label>
+                  {blockStudentsText.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setBlockStudentsText('')}
+                      className="text-[11px] font-semibold text-rose-600 hover:underline"
+                    >
+                      명단 비우기
+                    </button>
+                  )}
+                </div>
                 <textarea
                   rows={3}
-                  placeholder="학생 이름을 입력하세요"
+                  placeholder="위 학생 리스트에서 클릭하거나 직접 입력하세요 (예: 우채인5, 김서율1)"
                   value={blockStudentsText}
                   onChange={(e) => setBlockStudentsText(e.target.value)}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg text-sm"
+                  className="w-full p-2.5 border border-slate-300 rounded-lg text-sm font-semibold"
                 />
               </div>
               <div className="flex items-center justify-between gap-2 pt-1">
