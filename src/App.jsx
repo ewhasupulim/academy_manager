@@ -977,6 +977,7 @@ export default function App() {
   const [showMakeupCalendar, setShowMakeupCalendar] = useState(true);
 
   const [directorEvents, setDirectorEvents] = useState([]);
+  const [calViewMode, setCalViewMode] = useState('academy');
   const [dirCalMonth, setDirCalMonth] = useState(getCurrentMonthStr());
   const [dirCalCategoryFilter, setDirCalCategoryFilter] = useState('all');
   const [acadCalMonth, setAcadCalMonth] = useState(getCurrentMonthStr());
@@ -1112,6 +1113,7 @@ export default function App() {
       setChatVisibilityFilter('전체');
       setChatAuthorFilter('전체');
       setChatSearchQuery('');
+      setCalViewMode('academy');
       setTtIsDraftMode(false);
       setShowTtPlacementSummary(false);
     }
@@ -1302,6 +1304,7 @@ export default function App() {
   const handleLogout = () => {
     birthdayPopupShownRef.current = '';
     setShowBirthdayPopup(false);
+    setCalViewMode('academy');
     setShowStaffModal(false);
     setTtIsDraftMode(false);
     setShowTtPlacementSummary(false);
@@ -4178,13 +4181,16 @@ export default function App() {
           <button onClick={() => setActiveTab('notices')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'notices' ? 'border-amber-500 text-amber-700' : 'border-transparent text-slate-500'}`}>
             <Megaphone className="w-4 h-4" />공지·소통방 ({notices.length + visibleStaffChats.length})
           </button>
-          {isDirector && (
-            <button onClick={() => setActiveTab('director_cal')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'director_cal' ? 'border-violet-600 text-violet-700' : 'border-transparent text-slate-500'}`}>
-              <Lock className="w-3.5 h-3.5" />원장 달력
-            </button>
-          )}
-          <button onClick={() => setActiveTab('academy_cal')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'academy_cal' ? 'border-sky-600 text-sky-700' : 'border-transparent text-slate-500'}`}>
-            <Calendar className="w-4 h-4" />학원 달력
+          <button
+            onClick={() => setActiveTab('academy_cal')}
+            className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'academy_cal'
+                ? (isDirector && calViewMode === 'director' ? 'border-violet-600 text-violet-700' : 'border-sky-600 text-sky-700')
+                : 'border-transparent text-slate-500'
+            }`}
+          >
+            {isDirector && calViewMode === 'director' ? <Lock className="w-3.5 h-3.5" /> : <Calendar className="w-4 h-4" />}
+            {isDirector && calViewMode === 'director' ? '원장 달력' : '학원 달력'}
           </button>
           <button onClick={() => setActiveTab('timetable')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'timetable' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'}`}>
             <CalendarDays className="w-4 h-4" />시간표
@@ -4607,14 +4613,30 @@ export default function App() {
           </div>
         )}
 
-        {isDirector && activeTab === 'director_cal' && (
+        {isDirector && activeTab === 'academy_cal' && calViewMode === 'director' && (
           <div className="space-y-5">
             <div className="bg-white rounded-2xl border border-violet-200 shadow-2xs overflow-hidden">
               <div className="px-4 py-3.5 bg-violet-50/80 border-b border-violet-200/80 flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-600 text-white text-[11px] font-extrabold">
-                    <Lock className="w-3 h-3" />원장 전용
-                  </span>
+                  <div className="inline-flex bg-white p-0.5 rounded-xl border border-violet-200 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAcadCalMonth(dirCalMonth);
+                        setCalViewMode('academy');
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-xs font-extrabold text-slate-600 hover:text-sky-700 hover:bg-sky-50 inline-flex items-center gap-1 transition-colors"
+                    >
+                      <Calendar className="w-3.5 h-3.5" />학원 달력
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalViewMode('director')}
+                      className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-violet-600 text-white shadow-2xs inline-flex items-center gap-1"
+                    >
+                      <Lock className="w-3 h-3" />원장 달력
+                    </button>
+                  </div>
                   <span className="font-extrabold text-slate-900 text-base sm:text-lg">
                     {directorCalendarData.year}년 {directorCalendarData.month}월 원장 일정 달력
                   </span>
@@ -4920,12 +4942,34 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'academy_cal' && (
+        {activeTab === 'academy_cal' && (!isDirector || calViewMode !== 'director') && (
           <div className="space-y-5">
             <div className="bg-white rounded-2xl border border-sky-200 shadow-2xs overflow-hidden">
               <div className="px-4 py-3.5 bg-sky-50/80 border-b border-sky-200/80 flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Calendar className="w-5 h-5 text-sky-600" />
+                  {isDirector ? (
+                    <div className="inline-flex bg-white p-0.5 rounded-xl border border-sky-200 shadow-2xs">
+                      <button
+                        type="button"
+                        onClick={() => setCalViewMode('academy')}
+                        className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-sky-600 text-white shadow-2xs inline-flex items-center gap-1"
+                      >
+                        <Calendar className="w-3.5 h-3.5" />학원 달력
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDirCalMonth(acadCalMonth);
+                          setCalViewMode('director');
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-xs font-extrabold text-slate-600 hover:text-violet-700 hover:bg-violet-50 inline-flex items-center gap-1 transition-colors"
+                      >
+                        <Lock className="w-3 h-3" />원장 달력
+                      </button>
+                    </div>
+                  ) : (
+                    <Calendar className="w-5 h-5 text-sky-600" />
+                  )}
                   <span className="font-extrabold text-slate-900 text-base sm:text-lg">
                     {academyCalendarData.year}년 {academyCalendarData.month}월 학원 달력
                   </span>
@@ -4965,10 +5009,13 @@ export default function App() {
                   {isDirector && (
                     <button
                       type="button"
-                      onClick={() => setActiveTab('director_cal')}
-                      className="px-3 py-1.5 bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 rounded-xl text-xs font-bold flex items-center gap-1"
+                      onClick={() => {
+                        setDirCalMonth(acadCalMonth);
+                        setCalViewMode('director');
+                      }}
+                      className="px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-2xs"
                     >
-                      <Lock className="w-3 h-3" />원장 달력에서 관리
+                      <Lock className="w-3 h-3" />원장 달력으로 전환
                     </button>
                   )}
                 </div>
