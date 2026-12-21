@@ -10,7 +10,7 @@ import {
   ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
   KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
   Megaphone, Pin, Send, UserX, MessageSquare, CornerDownRight,
-  CalendarDays, Printer, Wand2, Hourglass, Phone, School, ArrowRightCircle
+  CalendarDays, Printer, Wand2, Hourglass, Phone, School, ArrowRightCircle, Download
 } from 'lucide-react';
 import StaffHrPage from './components/StaffHrPage';
 import AcademyExpensePage from './components/AcademyExpensePage';
@@ -3195,6 +3195,54 @@ export default function App() {
     }
     return list;
   }, [allRosterStudents, gradeFilter, searchQuery, assignTeacherFilter, assignSchoolFilter, assignSortBy]);
+
+  const handleDownloadRosterExcel = (exportAll = false) => {
+    const targetList = exportAll ? allRosterStudents : filteredAssignStudents;
+    if (targetList.length === 0) {
+      alert('다운로드할 학생 명단이 없습니다.');
+      return;
+    }
+    const sorted = assignSortBy === 'school'
+      ? [...targetList].sort((a, b) => {
+          const schA = (a.school || '').trim();
+          const schB = (b.school || '').trim();
+          if (!schA && schB) return 1;
+          if (schA && !schB) return -1;
+          const schCmp = schA.localeCompare(schB, 'ko');
+          if (schCmp !== 0) return schCmp;
+          return a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName, 'ko');
+        })
+      : [...targetList];
+
+    const header = ['번호', '학생이름', '학교', '학년', '담당교사', '수업반', '생년월일'];
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = sorted.map((stu, idx) => [
+      idx + 1,
+      stu.studentName || '',
+      stu.school || '',
+      stu.grade || '',
+      stu.assignedTeacher || '미배정',
+      stu.classTime || '',
+      stu.birthDate || ''
+    ].map(esc).join(','));
+
+    const csv = '\uFEFF' + [header.map(esc).join(','), ...rows].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const filterTags = [];
+    if (!exportAll) {
+      if (assignTeacherFilter !== '전체') filterTags.push(assignTeacherFilter);
+      if (assignSchoolFilter !== '전체') filterTags.push(assignSchoolFilter);
+      if (gradeFilter !== '전체') filterTags.push(gradeFilter);
+    }
+    const suffix = filterTags.length > 0 ? `_${filterTags.join('_')}` : '';
+    a.href = url;
+    a.download = `이화수풀림수학학원_학생명단${suffix}_${getTodayStr()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`학생 명단 ${sorted.length}명이 엑셀(CSV) 파일로 다운로드되었습니다.`);
+  };
 
   const filteredWaitlist = useMemo(() => waitlist.filter(w => {
     if (gradeFilter !== '전체' && w.grade !== gradeFilter) return false;
@@ -7609,6 +7657,24 @@ export default function App() {
                       학교별 정렬
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadRosterExcel(false)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-2xs transition-colors"
+                    title="학교·학년·담당교사·수업반·생년월일이 포함된 엑셀(CSV) 파일 다운로드"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    엑셀 다운로드 ({filteredAssignStudents.length}명)
+                  </button>
+                  {filteredAssignStudents.length !== allRosterStudents.length && (
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadRosterExcel(true)}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                    >
+                      전체 ({allRosterStudents.length}명)
+                    </button>
+                  )}
                   <span className="text-[11px] text-indigo-600 font-semibold">학생 이름 클릭 시 교재 확인</span>
                 </div>
               </div>
