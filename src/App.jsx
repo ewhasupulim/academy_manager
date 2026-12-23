@@ -10,7 +10,8 @@ import {
   ChevronDown, ChevronUp, Lock, LogOut, ClipboardList, FileText,
   KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
   Megaphone, Pin, Send, UserX, MessageSquare, CornerDownRight,
-  CalendarDays, Printer, Wand2, Hourglass, Phone, School, ArrowRightCircle, Download
+  CalendarDays, Printer, Wand2, Hourglass, Phone, School, ArrowRightCircle, Download,
+  PauseCircle, RotateCcw
 } from 'lucide-react';
 import StaffHrPage from './components/StaffHrPage';
 import AcademyExpensePage from './components/AcademyExpensePage';
@@ -1051,6 +1052,12 @@ export default function App() {
   const [assignSchoolFilter, setAssignSchoolFilter] = useState('전체');
   const [assignSortBy, setAssignSortBy] = useState('grade');
   const [assignPasteText, setAssignPasteText] = useState('');
+  const [rosterStatusTab, setRosterStatusTab] = useState('active'); // 'active' | 'paused'
+  const [pausedSearchQuery, setPausedSearchQuery] = useState('');
+  const [pauseModalStudent, setPauseModalStudent] = useState(null);
+  const [pauseDateInput, setPauseDateInput] = useState(getTodayStr());
+  const [pauseReturnDateInput, setPauseReturnDateInput] = useState('');
+  const [pauseReasonInput, setPauseReasonInput] = useState('');
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -2033,7 +2040,7 @@ export default function App() {
     showToast('삭제되었습니다.');
   };
 
-  const allRosterStudents = useMemo(() => {
+  const allStudentsRaw = useMemo(() => {
     const latestClassFromLogs = {};
     dailyLogs.forEach(l => {
       if (l.studentName && l.classTime) {
@@ -2042,49 +2049,69 @@ export default function App() {
       }
     });
 
+    const buildEntry = (key, studentName, grade, fallbackClass = '') => {
+      const st = studentTeachers[key] || {};
+      return {
+        key,
+        studentName,
+        grade: grade || '미지정',
+        items: [],
+        assignedTeacher: st.teacher || '',
+        classTime: st.classTime || fallbackClass || latestClassFromLogs[key] || '',
+        school: st.school || '',
+        birthDate: st.birthDate || '',
+        parentPhone: st.parentPhone || '',
+        status: st.status || 'active',
+        pauseDate: st.pauseDate || '',
+        expectedReturnDate: st.expectedReturnDate || '',
+        pauseReason: st.pauseReason || '',
+        pausedAt: st.pausedAt || 0
+      };
+    };
+
     const map = new Map();
     records.forEach(r => {
       const key = `${r.studentName}_${r.grade}`;
       if (!map.has(key)) {
-        map.set(key, {
-          key, studentName: r.studentName, grade: r.grade, items: [],
-          assignedTeacher: studentTeachers[key]?.teacher || '',
-          classTime: studentTeachers[key]?.classTime || latestClassFromLogs[key] || '',
-          school: studentTeachers[key]?.school || '',
-          birthDate: studentTeachers[key]?.birthDate || '',
-          parentPhone: studentTeachers[key]?.parentPhone || ''
-        });
+        map.set(key, buildEntry(key, r.studentName, r.grade));
       }
       if (r.bookTitle && r.paymentStatus !== 'none') map.get(key).items.push(r);
     });
     dailyLogs.forEach(l => {
       const key = `${l.studentName}_${l.grade}`;
       if (!map.has(key) && l.studentName) {
-        map.set(key, {
-          key, studentName: l.studentName, grade: l.grade || '미지정', items: [],
-          assignedTeacher: studentTeachers[key]?.teacher || '',
-          classTime: studentTeachers[key]?.classTime || l.classTime || '',
-          school: studentTeachers[key]?.school || '',
-          birthDate: studentTeachers[key]?.birthDate || '',
-          parentPhone: studentTeachers[key]?.parentPhone || ''
-        });
+        map.set(key, buildEntry(key, l.studentName, l.grade || '미지정', l.classTime || ''));
       }
     });
     Object.values(studentTeachers).forEach(st => {
       const key = `${st.studentName}_${st.grade}`;
       if (!map.has(key) && st.studentName) {
-        map.set(key, {
-          key, studentName: st.studentName, grade: st.grade || '미지정', items: [],
-          assignedTeacher: st.teacher || '',
-          classTime: st.classTime || latestClassFromLogs[key] || '',
-          school: st.school || '',
-          birthDate: st.birthDate || '',
-          parentPhone: st.parentPhone || ''
-        });
+        map.set(key, buildEntry(key, st.studentName, st.grade || '미지정'));
       }
     });
     return Array.from(map.values()).sort((a, b) => a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName));
   }, [records, dailyLogs, studentTeachers]);
+
+  const allRosterStudents = useMemo(
+    () => allStudentsRaw.filter(s => s.status !== 'paused'),
+    [allStudentsRaw]
+  );
+
+  const pausedRosterStudents = useMemo(
+    () => allStudentsRaw
+      .filter(s => s.status === 'paused')
+      .sort((a, b) => (b.pausedAt || 0) - (a.pausedAt || 0) || (b.pauseDate || '').localeCompare(a.pauseDate || '') || a.studentName.localeCompare(b.studentName, 'ko')),
+    [allStudentsRaw]
+  );
+
+  const filteredPausedStudents = useMemo(() => {
+    const q = pausedSearchQuery.trim().toLowerCase();
+    if (!q) return pausedRosterStudents;
+    return pausedRosterStudents.filter(s => {
+      const hay = `${s.studentName || ''} ${s.school || ''} ${s.grade || ''} ${s.assignedTeacher || ''} ${s.classTime || ''} ${s.pauseReason || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [pausedRosterStudents, pausedSearchQuery]);
 
   const staffWorkloadStats = useMemo(() => {
     const map = {};
@@ -2313,6 +2340,10 @@ export default function App() {
       alert(`${cleanName}(${regStudentGrade}) 학생은 이미 명단에 등록되어 있습니다.`);
       return;
     }
+    if (pausedRosterStudents.some(s => s.key === docId)) {
+      alert(`${cleanName}(${regStudentGrade}) 학생은 현재 [휴원생 관리] 목록에 있습니다.\n휴원생 관리에서 [재원 복원] 버튼을 눌러 복원해 주세요.`);
+      return;
+    }
     await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
       studentName: cleanName,
       school: cleanSchool,
@@ -2320,12 +2351,102 @@ export default function App() {
       teacher: regStudentTeacher || '',
       classTime: regStudentClass.trim() || '',
       birthDate: regStudentBirthDate.trim() || '',
+      status: 'active',
       updatedAt: Date.now()
     });
     setRegStudentName('');
     setRegStudentSchool('');
     setRegStudentBirthDate('');
     showToast(`신규 학생 ${cleanName}(${regStudentGrade})이 등록되었습니다.`);
+  };
+
+  const openPauseStudentModal = (stu) => {
+    if (!isDirector) return;
+    setPauseModalStudent(stu);
+    setPauseDateInput(stu.pauseDate || getTodayStr());
+    setPauseReturnDateInput(stu.expectedReturnDate || '');
+    setPauseReasonInput(stu.pauseReason || '');
+  };
+
+  const handleConfirmPauseStudent = async (e) => {
+    e.preventDefault();
+    if (!isDirector || !pauseModalStudent) return;
+    const stu = pauseModalStudent;
+    const docId = `${stu.studentName}_${stu.grade}`;
+    const existing = studentTeachers[docId] || {};
+    await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+      studentName: stu.studentName,
+      grade: stu.grade,
+      teacher: existing.teacher ?? stu.assignedTeacher ?? '',
+      classTime: existing.classTime ?? stu.classTime ?? '',
+      school: existing.school ?? stu.school ?? '',
+      birthDate: existing.birthDate ?? stu.birthDate ?? '',
+      status: 'paused',
+      pauseDate: pauseDateInput || getTodayStr(),
+      expectedReturnDate: pauseReturnDateInput.trim(),
+      pauseReason: pauseReasonInput.trim(),
+      pausedAt: Date.now(),
+      updatedAt: Date.now()
+    }, { merge: true });
+    setPauseModalStudent(null);
+    showToast(`${stu.studentName}(${stu.grade}) 학생이 휴원생 관리로 이동되었습니다.`);
+  };
+
+  const handleRestorePausedStudent = async (stu) => {
+    if (!isDirector) return;
+    if (!window.confirm(`[${stu.studentName} (${stu.grade})] 학생을 다시 재원생 명단으로 복원하시겠습니까?\n(기존 담당선생님·반·교재·수업일지 기록이 그대로 유지됩니다.)`)) return;
+    const docId = `${stu.studentName}_${stu.grade}`;
+    await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+      studentName: stu.studentName,
+      grade: stu.grade,
+      status: 'active',
+      restoredAt: Date.now(),
+      updatedAt: Date.now()
+    }, { merge: true });
+    showToast(`${stu.studentName}(${stu.grade}) 학생이 재원생 명단으로 복원되었습니다.`);
+  };
+
+  const handleUpdatePausedStudentInfo = async (stu, patch) => {
+    if (!isDirector) return;
+    const docId = `${stu.studentName}_${stu.grade}`;
+    await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+      studentName: stu.studentName,
+      grade: stu.grade,
+      status: 'paused',
+      ...patch,
+      updatedAt: Date.now()
+    }, { merge: true });
+    showToast(`${stu.studentName}(${stu.grade}) 휴원 정보가 저장되었습니다.`);
+  };
+
+  const handleDownloadPausedExcel = () => {
+    if (filteredPausedStudents.length === 0) {
+      alert('다운로드할 휴원생 명단이 없습니다.');
+      return;
+    }
+    const header = ['번호', '학생이름', '학교', '학년', '기존담당교사', '기존수업반', '생년월일', '휴원일', '복원예정일', '휴원사유'];
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = filteredPausedStudents.map((stu, idx) => [
+      idx + 1,
+      stu.studentName || '',
+      stu.school || '',
+      stu.grade || '',
+      stu.assignedTeacher || '미배정',
+      stu.classTime || '',
+      stu.birthDate || '',
+      stu.pauseDate || '',
+      stu.expectedReturnDate || '',
+      stu.pauseReason || ''
+    ].map(esc).join(','));
+    const csv = '\uFEFF' + [header.map(esc).join(','), ...rows].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `이화수풀림수학학원_휴원생명단_${getTodayStr()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`휴원생 명단 ${filteredPausedStudents.length}명이 엑셀(CSV) 파일로 다운로드되었습니다.`);
   };
 
   const handleWithdrawStudent = async (studentName, grade) => {
@@ -7610,6 +7731,42 @@ export default function App() {
 
         {activeTab === 'assign' && (
           <div className="space-y-5">
+            <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setRosterStatusTab('active')}
+                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-all ${
+                    rosterStatusTab === 'active'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <UserCheck className="w-4 h-4" />
+                  재원생 명단 ({allRosterStudents.length}명)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRosterStatusTab('paused')}
+                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-all ${
+                    rosterStatusTab === 'paused'
+                      ? 'bg-amber-500 text-white shadow-xs'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                  }`}
+                >
+                  <PauseCircle className="w-4 h-4" />
+                  휴원생 관리 ({pausedRosterStudents.length}명)
+                </button>
+              </div>
+              <span className="text-[11px] text-slate-500 px-2">
+                {rosterStatusTab === 'active'
+                  ? '휴원 처리 시 기존 교재·수업일지·담임 정보는 보존되며 휴원생 관리에서 따로 관리합니다.'
+                  : '복원 버튼을 누르면 기존 담당선생님·반·교재·수업일지 그대로 재원생 명단으로 돌아옵니다.'}
+              </span>
+            </div>
+
+            {rosterStatusTab === 'active' ? (
+              <>
             {isDirector && (
               <form onSubmit={handleRegisterNewStudent} className="bg-white p-5 rounded-2xl border border-indigo-200 shadow-2xs space-y-3">
                 <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
@@ -7848,14 +8005,24 @@ export default function App() {
                         </span>
                       </button>
                       {isDirector && (
-                        <button
-                          type="button"
-                          onClick={() => handleWithdrawStudent(stu.studentName, stu.grade)}
-                          title="퇴원(삭제)"
-                          className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-white/90 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 flex items-center gap-0.5 shrink-0 transition-colors"
-                        >
-                          <UserMinus className="w-3 h-3" />퇴원
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openPauseStudentModal(stu)}
+                            title="휴원 처리 (데이터 보존 · 휴원생 관리로 이동)"
+                            className="px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border border-amber-300 flex items-center gap-0.5 transition-colors"
+                          >
+                            <PauseCircle className="w-3 h-3" />휴원
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleWithdrawStudent(stu.studentName, stu.grade)}
+                            title="퇴원(영구 삭제)"
+                            className="px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-white/90 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 flex items-center gap-0.5 transition-colors"
+                          >
+                            <UserMinus className="w-3 h-3" />퇴원
+                          </button>
+                        </div>
                       )}
                     </div>
 
@@ -7991,6 +8158,213 @@ export default function App() {
                 </button>
               </div>
             )}
+              </>
+            ) : (
+              <div className="space-y-4">
+                <div className="bg-amber-50/70 p-4 rounded-2xl border border-amber-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <h2 className="font-extrabold text-amber-950 flex items-center gap-2 text-sm sm:text-base">
+                      <PauseCircle className="w-5 h-5 text-amber-600" />
+                      휴원생 관리 (총 {pausedRosterStudents.length}명)
+                    </h2>
+                    <p className="text-xs text-amber-800">
+                      휴원 중인 학생은 재원생 명단·수업일지 일괄작성·시간표 배치에서 자동 제외되며, 기존 기록은 모두 보관됩니다.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+                    <div className="relative flex-1 sm:w-56">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="휴원생 이름·학교·사유 검색..."
+                        value={pausedSearchQuery}
+                        onChange={(e) => setPausedSearchQuery(e.target.value)}
+                        className="w-full pl-9 pr-3 py-1.5 bg-white border border-amber-200 rounded-xl text-xs focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDownloadPausedExcel}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-2xs shrink-0"
+                    >
+                      <Download className="w-3.5 h-3.5" />휴원생 엑셀 ({filteredPausedStudents.length}명)
+                    </button>
+                  </div>
+                </div>
+
+                {filteredPausedStudents.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-dashed border-amber-300 p-12 text-center space-y-2">
+                    <PauseCircle className="w-8 h-8 text-amber-300 mx-auto" />
+                    <p className="text-sm font-bold text-slate-600">
+                      {pausedRosterStudents.length === 0 ? '현재 휴원 중인 학생이 없습니다.' : '검색 조건에 맞는 휴원생이 없습니다.'}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      재원생 명단에서 학생 카드의 [휴원] 버튼을 누르면 이곳으로 이동해 따로 관리할 수 있습니다.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {filteredPausedStudents.map(stu => {
+                      const staffBadgeTheme = getStaffTheme(stu.assignedTeacher);
+                      let returnDday = null;
+                      if (stu.expectedReturnDate && /^\d{4}-\d{2}-\d{2}$/.test(stu.expectedReturnDate)) {
+                        const todayD = new Date(`${getTodayStr()}T00:00:00`);
+                        const retD = new Date(`${stu.expectedReturnDate}T00:00:00`);
+                        if (!Number.isNaN(retD.getTime())) {
+                          returnDday = Math.floor((retD.getTime() - todayD.getTime()) / (1000 * 60 * 60 * 24));
+                        }
+                      }
+                      return (
+                        <div
+                          key={`paused_card_${stu.key}`}
+                          className="bg-white rounded-2xl border-2 border-amber-200 p-4 shadow-2xs flex flex-col justify-between gap-3"
+                        >
+                          <div className="space-y-2.5">
+                            <div className="flex items-start justify-between gap-2 pb-2 border-b border-amber-100">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedStudent({ name: stu.studentName, grade: stu.grade })}
+                                className="flex items-center gap-1.5 min-w-0 text-left group cursor-pointer"
+                                title="클릭하여 학생별 교재 확인"
+                              >
+                                <span className="font-extrabold text-base text-slate-900 group-hover:text-indigo-600 group-hover:underline truncate">
+                                  {stu.studentName}
+                                </span>
+                                <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-bold shrink-0">
+                                  {stu.grade}
+                                </span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold inline-flex items-center gap-0.5 shrink-0">
+                                  <BookOpen className="w-2.5 h-2.5" />{stu.items.length}
+                                </span>
+                              </button>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
+                                  휴원중
+                                </span>
+                                {returnDday !== null && (
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                    returnDday <= 0
+                                      ? 'bg-emerald-600 text-white'
+                                      : returnDday <= 14
+                                      ? 'bg-sky-100 text-sky-800 border border-sky-200'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}>
+                                    {returnDday < 0 ? `복원일 +${Math.abs(returnDday)}일` : returnDday === 0 ? '오늘 복원예정' : `복원 D-${returnDday}`}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                              {stu.assignedTeacher && (
+                                <span className={`px-2 py-0.5 rounded-md border font-bold ${staffBadgeTheme.badge}`}>
+                                  기존 담임: {stu.assignedTeacher}
+                                </span>
+                              )}
+                              {stu.school && (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                                  {stu.school}
+                                </span>
+                              )}
+                              {stu.classTime && (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+                                  기존 반: {stu.classTime}
+                                </span>
+                              )}
+                              {stu.birthDate && (
+                                <span className="px-2 py-0.5 rounded-md bg-pink-50 text-pink-700 font-semibold">
+                                  🎂 {stu.birthDate}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="bg-amber-50/60 rounded-xl border border-amber-200/80 p-3 space-y-2 text-xs">
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="block text-[10px] font-bold text-amber-800 mb-0.5">휴원 시작일</label>
+                                  {isDirector ? (
+                                    <input
+                                      type="date"
+                                      key={`pd_${stu.key}_${stu.pauseDate}`}
+                                      defaultValue={stu.pauseDate || ''}
+                                      onBlur={(e) => {
+                                        if (e.target.value !== (stu.pauseDate || '')) {
+                                          handleUpdatePausedStudentInfo(stu, { pauseDate: e.target.value });
+                                        }
+                                      }}
+                                      className="w-full px-2 py-1 bg-white border border-amber-200 rounded-lg text-xs font-semibold"
+                                    />
+                                  ) : (
+                                    <div className="font-bold text-slate-800">{stu.pauseDate || '-'}</div>
+                                  )}
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-amber-800 mb-0.5">복원 예정일</label>
+                                  {isDirector ? (
+                                    <input
+                                      type="date"
+                                      key={`pr_${stu.key}_${stu.expectedReturnDate}`}
+                                      defaultValue={stu.expectedReturnDate || ''}
+                                      onBlur={(e) => {
+                                        if (e.target.value !== (stu.expectedReturnDate || '')) {
+                                          handleUpdatePausedStudentInfo(stu, { expectedReturnDate: e.target.value });
+                                        }
+                                      }}
+                                      className="w-full px-2 py-1 bg-white border border-amber-200 rounded-lg text-xs font-semibold"
+                                    />
+                                  ) : (
+                                    <div className="font-bold text-slate-800">{stu.expectedReturnDate || '미정'}</div>
+                                  )}
+                                </div>
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-amber-800 mb-0.5">휴원 사유 · 메모</label>
+                                {isDirector ? (
+                                  <input
+                                    type="text"
+                                    key={`pm_${stu.key}_${stu.pauseReason}`}
+                                    defaultValue={stu.pauseReason || ''}
+                                    placeholder="휴원 사유나 복원 관련 메모 입력"
+                                    onBlur={(e) => {
+                                      if (e.target.value.trim() !== (stu.pauseReason || '')) {
+                                        handleUpdatePausedStudentInfo(stu, { pauseReason: e.target.value.trim() });
+                                      }
+                                    }}
+                                    onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+                                    className="w-full px-2.5 py-1.5 bg-white border border-amber-200 rounded-lg text-xs"
+                                  />
+                                ) : (
+                                  <div className="text-slate-700">{stu.pauseReason || '메모 없음'}</div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {isDirector && (
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleRestorePausedStudent(stu)}
+                                className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />재원 복원
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleWithdrawStudent(stu.studentName, stu.grade)}
+                                className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                              >
+                                <UserMinus className="w-3.5 h-3.5" />퇴원
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -8057,6 +8431,86 @@ export default function App() {
           />
         )}
       </main>
+
+      {pauseModalStudent && isDirector && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setPauseModalStudent(null)}>
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4 border border-amber-200" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-2 border-b border-amber-100">
+              <h3 className="font-extrabold text-base text-amber-950 flex items-center gap-1.5">
+                <PauseCircle className="w-5 h-5 text-amber-500" />
+                학생 휴원 처리
+              </h3>
+              <button type="button" onClick={() => setPauseModalStudent(null)} className="p-1 text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3 text-xs space-y-1">
+              <div className="font-extrabold text-slate-900 text-sm flex items-center gap-1.5">
+                <span>{pauseModalStudent.studentName}</span>
+                <span className="px-1.5 py-0.5 rounded bg-white border border-amber-200 text-[11px]">{pauseModalStudent.grade}</span>
+                {pauseModalStudent.school && <span className="text-slate-600 font-semibold">· {pauseModalStudent.school}</span>}
+              </div>
+              <div className="text-amber-900">
+                기존 담임: <strong>{pauseModalStudent.assignedTeacher || '미배정'}</strong> · 기존 반: <strong>{pauseModalStudent.classTime || '미지정'}</strong>
+              </div>
+              <p className="text-[11px] text-amber-800 pt-0.5">
+                * 퇴원(삭제)과 달리 모든 교재·수업일지 기록이 보존되며, 언제든 [휴원생 관리]에서 재원 복원할 수 있습니다.
+              </p>
+            </div>
+
+            <form onSubmit={handleConfirmPauseStudent} className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">휴원 시작일 *</label>
+                  <input
+                    type="date"
+                    required
+                    value={pauseDateInput}
+                    onChange={(e) => setPauseDateInput(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">복원 예정일 (선택)</label>
+                  <input
+                    type="date"
+                    value={pauseReturnDateInput}
+                    onChange={(e) => setPauseReturnDateInput(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">휴원 사유 · 메모 (선택)</label>
+                <input
+                  type="text"
+                  placeholder="예: 겨울방학 어학연수, 개인 사정, 3월 복원 예정 등"
+                  value={pauseReasonInput}
+                  onChange={(e) => setPauseReasonInput(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
+                  autoFocus
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-sm shadow-xs"
+                >
+                  휴원 처리하기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPauseModalStudent(null)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm"
+                >
+                  취소
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {showPinModal && isDirector && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setShowPinModal(false)}>
