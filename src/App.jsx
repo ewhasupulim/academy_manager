@@ -11,7 +11,7 @@ import {
   KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
   Megaphone, Pin, Send, UserX, MessageSquare, CornerDownRight,
   CalendarDays, Printer, Wand2, Hourglass, Phone, School, ArrowRightCircle, Download,
-  PauseCircle, RotateCcw
+  PauseCircle, RotateCcw, Paperclip, Upload, ExternalLink
 } from 'lucide-react';
 import StaffHrPage from './components/StaffHrPage';
 import AcademyExpensePage from './components/AcademyExpensePage';
@@ -33,6 +33,7 @@ const LOGS_COLLECTION = 'academy_daily_logs_v1';
 const REPORTS_COLLECTION = 'academy_monthly_reports_v1';
 const STUDENT_TEACHER_COLLECTION = 'academy_student_teachers_v1';
 const NOTICES_COLLECTION = 'academy_notices_v1';
+const NOTICE_FILES_COLLECTION = 'academy_notice_files_v1';
 const STAFF_CHAT_COLLECTION = 'academy_staff_chat_v1';
 const MAKEUPS_COLLECTION = 'academy_makeups_v1';
 const TIMETABLE_COLLECTION = 'academy_timetables_v1';
@@ -896,6 +897,12 @@ export default function App() {
   const [monthlyDrafts, setMonthlyDrafts] = useState({});
   const [studentTeachers, setStudentTeachers] = useState({});
   const [notices, setNotices] = useState([]);
+  const [pinnedNoticeFiles, setPinnedNoticeFiles] = useState([]);
+  const [showPinnedFileUpload, setShowPinnedFileUpload] = useState(false);
+  const [pinnedFileMode, setPinnedFileMode] = useState('file'); // 'file' | 'link'
+  const [pinnedFileTitle, setPinnedFileTitle] = useState('');
+  const [pinnedFileLinkUrl, setPinnedFileLinkUrl] = useState('');
+  const [pinnedFileBusy, setPinnedFileBusy] = useState(false);
   const [staffChats, setStaffChats] = useState([]);
   const [makeups, setMakeups] = useState([]);
   const [timetables, setTimetables] = useState({});
@@ -1169,6 +1176,13 @@ export default function App() {
       setNotices(list);
     }, () => {});
 
+    const unsubNoticeFiles = onSnapshot(collection(db, NOTICE_FILES_COLLECTION), (snapshot) => {
+      const list = [];
+      snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
+      list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      setPinnedNoticeFiles(list);
+    }, () => {});
+
     const unsubStaffChats = onSnapshot(collection(db, STAFF_CHAT_COLLECTION), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
@@ -1202,6 +1216,7 @@ export default function App() {
       unsubReports();
       unsubAssign();
       unsubNotices();
+      unsubNoticeFiles();
       unsubStaffChats();
       unsubMakeups();
       unsubTimetables();
@@ -1894,6 +1909,150 @@ export default function App() {
     if (!isDirector || !window.confirm('이 공지를 삭제하시겠습니까?')) return;
     await deleteDoc(doc(db, NOTICES_COLLECTION, id));
     showToast('공지가 삭제되었습니다.');
+  };
+
+  const dataUrlToBlobUrl = (dataUrl) => {
+    const [meta, b64] = String(dataUrl || '').split(',');
+    const mimeMatch = meta.match(/data:([^;]+);base64/);
+    const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const binStr = atob(b64 || '');
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+    const blob = new Blob([bytes], { type: mime });
+    return { url: URL.createObjectURL(blob), mime };
+  };
+
+  const openPinnedNoticeFile = (fileDoc) => {
+    if (fileDoc.externalUrl) {
+      window.open(fileDoc.externalUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (!fileDoc.dataUrl) return;
+    const { url, mime } = dataUrlToBlobUrl(fileDoc.dataUrl);
+    const isPreviewable = mime === 'application/pdf' || mime.startsWith('image/') || /\.pdf$/i.test(fileDoc.fileName || '');
+    if (isPreviewable) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } else {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileDoc.fileName || `${fileDoc.title || '파일'}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+  };
+
+  const downloadPinnedNoticeFile = (fileDoc) => {
+    if (fileDoc.externalUrl) {
+      window.open(fileDoc.externalUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (!fileDoc.dataUrl) return;
+    const { url } = dataUrlToBlobUrl(fileDoc.dataUrl);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileDoc.fileName || `${fileDoc.title || '파일'}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const handleUploadPinnedNoticeFile = async (file) => {
+    if (!isDirector || !file) return;
+    setPinnedFileBusy(true);
+    try {
+      let dataUrl = '';
+      if (file.type.startsWith('image/')) {
+        dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              const maxSide = 1600;
+              let { width, height } = img;
+              if (width > maxSide || height > maxSide) {
+                const ratio = Math.min(maxSide / width, maxSide / height);
+                width = Math.round(width * ratio);
+                height = Math.round(height * ratio);
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = width;
+              canvas.height = height;
+              canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+              resolve(canvas.toDataURL('image/jpeg', 0.82));
+            };
+            img.onerror = reject;
+            img.src = reader.result;
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      } else {
+        if (file.size > 720 * 1024) {
+          alert('직접 업로드는 720KB 이하 파일(PDF·Word·엑셀 등)만 가능합니다.\n용량이 큰 파일은 구글 드라이브에 올린 뒤 [구글 드라이브 링크] 탭으로 등록해 주세요!');
+          return;
+        }
+        dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+      if (dataUrl.length > 980000) {
+        alert('파일 용량이 저장 한도를 초과했습니다. [구글 드라이브 링크]로 등록해 주세요.');
+        return;
+      }
+      const displayTitle = pinnedFileTitle.trim() || file.name.replace(/\.[^.]+$/, '');
+      const fileId = `nf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      await setDoc(doc(db, NOTICE_FILES_COLLECTION, fileId), {
+        title: displayTitle,
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: file.size,
+        dataUrl,
+        externalUrl: '',
+        uploadedBy: currentUser || '원장',
+        createdAt: Date.now()
+      });
+      setPinnedFileTitle('');
+      setShowPinnedFileUpload(false);
+      showToast(`상단 고정 자료 '${displayTitle}' 파일이 올라갔습니다.`);
+    } finally {
+      setPinnedFileBusy(false);
+    }
+  };
+
+  const handleSavePinnedNoticeLink = async (e) => {
+    e.preventDefault();
+    if (!isDirector) return;
+    const cleanUrl = pinnedFileLinkUrl.trim();
+    const cleanTitle = pinnedFileTitle.trim();
+    if (!cleanUrl || !cleanTitle) {
+      alert('자료 제목과 구글 드라이브(또는 웹) 링크를 모두 입력해 주세요.');
+      return;
+    }
+    const fileId = `nf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    await setDoc(doc(db, NOTICE_FILES_COLLECTION, fileId), {
+      title: cleanTitle,
+      fileName: cleanTitle,
+      mimeType: 'text/url',
+      sizeBytes: 0,
+      dataUrl: '',
+      externalUrl: cleanUrl,
+      uploadedBy: currentUser || '원장',
+      createdAt: Date.now()
+    });
+    setPinnedFileTitle('');
+    setPinnedFileLinkUrl('');
+    setShowPinnedFileUpload(false);
+    showToast(`상단 고정 자료 '${cleanTitle}' 링크가 등록되었습니다.`);
+  };
+
+  const handleDeletePinnedNoticeFile = async (fileDoc) => {
+    if (!isDirector) return;
+    if (!window.confirm(`상단 고정 자료 '${fileDoc.title || fileDoc.fileName}'을(를) 삭제하시겠습니까?`)) return;
+    await deleteDoc(doc(db, NOTICE_FILES_COLLECTION, fileDoc.id));
+    showToast('상단 고정 자료가 삭제되었습니다.');
   };
 
   const handleSendStaffChat = async (e) => {
@@ -4344,19 +4503,186 @@ export default function App() {
       <main className="max-w-7xl mx-auto px-4 pt-5">
         {activeTab === 'notices' && (
           <div className="space-y-4">
-            {pinnedNotices.length > 0 && (
-              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-2xs space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
-                  <Pin className="w-4 h-4 text-amber-600 fill-amber-500" />상단 고정 공지 (계속 숙지할 사항)
+            {(pinnedNotices.length > 0 || pinnedNoticeFiles.length > 0 || isDirector) && (
+              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                    <Pin className="w-4 h-4 text-amber-600 fill-amber-500" />
+                    상단 고정 공지 · 필수 자료 (계속 숙지할 사항)
+                  </div>
+                  {isDirector && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPinnedFileUpload(!showPinnedFileUpload);
+                        setPinnedFileTitle('');
+                        setPinnedFileLinkUrl('');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border inline-flex items-center gap-1 transition-colors ${
+                        showPinnedFileUpload
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-white hover:bg-amber-100 text-amber-900 border-amber-300'
+                      }`}
+                    >
+                      <Paperclip className="w-3.5 h-3.5" />
+                      {showPinnedFileUpload ? '닫기' : '파일 / 자료 올리기'}
+                    </button>
+                  )}
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {pinnedNotices.map(item => (
-                    <div key={`pin_${item.id}`} className="bg-white/95 border border-amber-200 rounded-xl p-2.5 flex items-start justify-between gap-2">
-                      <div className="text-xs sm:text-sm text-slate-900 whitespace-pre-wrap leading-relaxed font-medium">{renderTextWithLinks(item.content)}</div>
-                      {isDirector && <button type="button" onClick={() => handleToggleNoticePin(item)} className="text-[11px] text-amber-700 hover:underline shrink-0 font-semibold">해제</button>}
+
+                {isDirector && showPinnedFileUpload && (
+                  <div className="bg-white rounded-xl border border-amber-300 p-3 space-y-2.5 shadow-2xs">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setPinnedFileMode('file')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                          pinnedFileMode === 'file' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        📄 파일 직접 올리기 (PDF·Word·엑셀·이미지)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPinnedFileMode('link')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                          pinnedFileMode === 'link' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        🔗 구글 드라이브 링크 등록
+                      </button>
                     </div>
-                  ))}
-                </div>
+
+                    {pinnedFileMode === 'file' ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="표시 제목 (비우면 파일명으로 자동 등록, 예: 1년 진도표)"
+                          value={pinnedFileTitle}
+                          onChange={(e) => setPinnedFileTitle(e.target.value)}
+                          className="flex-1 min-w-[220px] px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-indigo-500"
+                        />
+                        <label className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold cursor-pointer inline-flex items-center gap-1.5 shadow-2xs">
+                          <Upload className="w-3.5 h-3.5" />
+                          {pinnedFileBusy ? '업로드 중...' : '파일 선택하여 올리기'}
+                          <input
+                            type="file"
+                            accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.hwp,.ppt,.pptx,image/*"
+                            disabled={pinnedFileBusy}
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleUploadPinnedNoticeFile(f);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+                    ) : (
+                      <form onSubmit={handleSavePinnedNoticeLink} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <input
+                          type="text"
+                          required
+                          placeholder="자료 제목 (예: 신규 선생님 업무 매뉴얼)"
+                          value={pinnedFileTitle}
+                          onChange={(e) => setPinnedFileTitle(e.target.value)}
+                          className="sm:col-span-4 px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold"
+                        />
+                        <input
+                          type="url"
+                          required
+                          placeholder="https://drive.google.com/..."
+                          value={pinnedFileLinkUrl}
+                          onChange={(e) => setPinnedFileLinkUrl(e.target.value)}
+                          className="sm:col-span-6 px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                        />
+                        <button type="submit" className="sm:col-span-2 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-extrabold">
+                          링크 등록
+                        </button>
+                      </form>
+                    )}
+                    <p className="text-[11px] text-slate-400">
+                      * PDF·Word·엑셀은 720KB 이하 직접 업로드 가능하며(매뉴얼·1년 진도표 모두 바로 업로드 가능), 용량이 큰 파일은 구글 드라이브 링크로 등록하세요.
+                    </p>
+                  </div>
+                )}
+
+                {pinnedNoticeFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {pinnedNoticeFiles.map(fileDoc => {
+                      const ext = (fileDoc.fileName || '').split('.').pop()?.toLowerCase() || '';
+                      const isLink = Boolean(fileDoc.externalUrl);
+                      const isPdf = !isLink && (ext === 'pdf' || fileDoc.mimeType === 'application/pdf');
+                      const isWord = !isLink && (ext === 'doc' || ext === 'docx');
+                      const isExcel = !isLink && (ext === 'xls' || ext === 'xlsx' || ext === 'csv');
+                      const isImg = !isLink && (fileDoc.mimeType || '').startsWith('image/');
+                      const badge = isLink
+                        ? { text: '링크', cls: 'bg-indigo-100 text-indigo-800 border-indigo-200' }
+                        : isPdf
+                        ? { text: 'PDF', cls: 'bg-rose-100 text-rose-800 border-rose-200' }
+                        : isWord
+                        ? { text: 'WORD', cls: 'bg-sky-100 text-sky-800 border-sky-200' }
+                        : isExcel
+                        ? { text: 'EXCEL', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+                        : isImg
+                        ? { text: 'IMG', cls: 'bg-amber-100 text-amber-800 border-amber-200' }
+                        : { text: 'FILE', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+
+                      return (
+                        <div
+                          key={`pin_file_${fileDoc.id}`}
+                          className="bg-white border border-amber-300/90 hover:border-indigo-400 rounded-xl px-3 py-2 flex items-center gap-2 shadow-2xs transition-colors max-w-full"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openPinnedNoticeFile(fileDoc)}
+                            className="flex items-center gap-1.5 min-w-0 text-left group cursor-pointer"
+                            title={isPdf || isImg ? '클릭하여 바로 보기' : isLink ? '새 탭에서 열기' : '클릭하여 다운로드'}
+                          >
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold border shrink-0 ${badge.cls}`}>
+                              {badge.text}
+                            </span>
+                            <span className="text-xs font-extrabold text-slate-900 group-hover:text-indigo-700 group-hover:underline truncate">
+                              {fileDoc.title || fileDoc.fileName}
+                            </span>
+                            {isLink && <ExternalLink className="w-3 h-3 text-indigo-500 shrink-0" />}
+                          </button>
+                          {!isLink && (
+                            <button
+                              type="button"
+                              onClick={() => downloadPinnedNoticeFile(fileDoc)}
+                              className="p-1 rounded-md text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
+                              title="파일 다운로드"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {isDirector && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePinnedNoticeFile(fileDoc)}
+                              className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0"
+                              title="자료 삭제"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {pinnedNotices.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {pinnedNotices.map(item => (
+                      <div key={`pin_${item.id}`} className="bg-white/95 border border-amber-200 rounded-xl p-2.5 flex items-start justify-between gap-2">
+                        <div className="text-xs sm:text-sm text-slate-900 whitespace-pre-wrap leading-relaxed font-medium">{renderTextWithLinks(item.content)}</div>
+                        {isDirector && <button type="button" onClick={() => handleToggleNoticePin(item)} className="text-[11px] text-amber-700 hover:underline shrink-0 font-semibold">해제</button>}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
