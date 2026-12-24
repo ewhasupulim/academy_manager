@@ -11,7 +11,7 @@ import {
   KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
   Megaphone, Pin, Send, UserX, MessageSquare, CornerDownRight,
   CalendarDays, Printer, Wand2, Hourglass, Phone, School, ArrowRightCircle, Download,
-  PauseCircle, RotateCcw, Paperclip, Upload, ExternalLink
+  PauseCircle, RotateCcw, Paperclip, Upload, ExternalLink, FolderOpen
 } from 'lucide-react';
 import StaffHrPage from './components/StaffHrPage';
 import AcademyExpensePage from './components/AcademyExpensePage';
@@ -4658,12 +4658,37 @@ export default function App() {
       <main className="max-w-7xl mx-auto px-4 pt-5">
         {activeTab === 'notices' && (
           <div className="space-y-4">
-            {(pinnedNotices.length > 0 || pinnedNoticeFiles.length > 0 || isDirector) && (
-              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+            {pinnedNotices.length > 0 && (
+              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-2xs space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                  <Pin className="w-4 h-4 text-amber-600 fill-amber-500" />
+                  상단 고정 공지 (계속 숙지할 사항)
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {pinnedNotices.map(item => (
+                    <div key={`pin_${item.id}`} className="bg-white/95 border border-amber-200 rounded-xl p-2.5 flex items-start justify-between gap-2">
+                      <div className="text-xs sm:text-sm text-slate-900 whitespace-pre-wrap leading-relaxed font-medium">{renderTextWithLinks(item.content)}</div>
+                      {isDirector && <button type="button" onClick={() => handleToggleNoticePin(item)} className="text-[11px] text-amber-700 hover:underline shrink-0 font-semibold">해제</button>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(pinnedNoticeFiles.length > 0 || isDirector) && (
+              <div className="bg-indigo-50/90 border-2 border-indigo-300 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
-                    <Pin className="w-4 h-4 text-amber-600 fill-amber-500" />
-                    상단 고정 공지 · 필수 자료 (계속 숙지할 사항)
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-indigo-950">
+                      <FolderOpen className="w-4 h-4 text-indigo-600" />
+                      학원 자료실
+                    </span>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">
+                      {pinnedNoticeFiles.length}건
+                    </span>
+                    <span className="text-[11px] text-indigo-700 font-semibold hidden sm:inline">
+                      매뉴얼 · 연간 진도표 · 필수 공유 자료 (클릭 시 바로 보기)
+                    </span>
                   </div>
                   {isDirector && (
                     <button
@@ -4673,20 +4698,20 @@ export default function App() {
                         setPinnedFileTitle('');
                         setPinnedFileLinkUrl('');
                       }}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border inline-flex items-center gap-1 transition-colors ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border inline-flex items-center gap-1 transition-colors shadow-2xs ${
                         showPinnedFileUpload
-                          ? 'bg-amber-600 text-white border-amber-600'
-                          : 'bg-white hover:bg-amber-100 text-amber-900 border-amber-300'
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600'
                       }`}
                     >
                       <Paperclip className="w-3.5 h-3.5" />
-                      {showPinnedFileUpload ? '닫기' : '파일 / 자료 올리기'}
+                      {showPinnedFileUpload ? '닫기' : '+ 자료 올리기'}
                     </button>
                   )}
                 </div>
 
                 {isDirector && showPinnedFileUpload && (
-                  <div className="bg-white rounded-xl border border-amber-300 p-3 space-y-2.5 shadow-2xs">
+                  <div className="bg-white rounded-xl border border-indigo-200 p-3 space-y-2.5 shadow-2xs">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
@@ -4757,12 +4782,16 @@ export default function App() {
                       </form>
                     )}
                     <p className="text-[11px] text-slate-400">
-                      * PDF·Word·엑셀은 720KB 이하 직접 업로드 가능하며(매뉴얼·1년 진도표 모두 바로 업로드 가능), 용량이 큰 파일은 구글 드라이브 링크로 등록하세요.
+                      * PDF·Word·엑셀은 720KB 이하 직접 업로드 가능하며, 용량이 큰 파일은 구글 드라이브 링크로 등록하세요.
                     </p>
                   </div>
                 )}
 
-                {pinnedNoticeFiles.length > 0 && (
+                {pinnedNoticeFiles.length === 0 ? (
+                  <div className="bg-white/80 rounded-xl border border-dashed border-indigo-300 py-4 text-center text-xs text-indigo-700/80">
+                    등록된 자료가 없습니다. 우측 상단 <strong>[+ 자료 올리기]</strong> 버튼으로 매뉴얼·진도표 등을 올려 주세요.
+                  </div>
+                ) : (
                   <div className="flex flex-wrap gap-2.5 pt-0.5">
                     {pinnedNoticeFiles.map(fileDoc => {
                       const ext = (fileDoc.fileName || '').split('.').pop()?.toLowerCase() || '';
@@ -4863,17 +4892,6 @@ export default function App() {
                         </div>
                       );
                     })}
-                  </div>
-                )}
-
-                {pinnedNotices.length > 0 && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                    {pinnedNotices.map(item => (
-                      <div key={`pin_${item.id}`} className="bg-white/95 border border-amber-200 rounded-xl p-2.5 flex items-start justify-between gap-2">
-                        <div className="text-xs sm:text-sm text-slate-900 whitespace-pre-wrap leading-relaxed font-medium">{renderTextWithLinks(item.content)}</div>
-                        {isDirector && <button type="button" onClick={() => handleToggleNoticePin(item)} className="text-[11px] text-amber-700 hover:underline shrink-0 font-semibold">해제</button>}
-                      </div>
-                    ))}
                   </div>
                 )}
               </div>
