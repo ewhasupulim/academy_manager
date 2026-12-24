@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
 import {
-  getFirestore, collection, doc, setDoc, updateDoc, deleteDoc,
+  getFirestore, collection, doc, getDoc, setDoc, updateDoc, deleteDoc,
   onSnapshot, writeBatch
 } from 'firebase/firestore';
 import {
@@ -35,6 +35,7 @@ const STUDENT_TEACHER_COLLECTION = 'academy_student_teachers_v1';
 const NOTICES_COLLECTION = 'academy_notices_v1';
 const NOTICE_FILES_COLLECTION = 'academy_notice_files_v1';
 const STAFF_CHAT_COLLECTION = 'academy_staff_chat_v1';
+const CHAT_FILES_COLLECTION = 'academy_chat_files_v1';
 const MAKEUPS_COLLECTION = 'academy_makeups_v1';
 const TIMETABLE_COLLECTION = 'academy_timetables_v1';
 const DRAFT_TIMETABLE_COLLECTION = 'academy_draft_timetables_v1';
@@ -925,6 +926,9 @@ export default function App() {
 
   const [chatTag, setChatTag] = useState('전달');
   const [chatText, setChatText] = useState('');
+  const [chatAttachment, setChatAttachment] = useState(null); // { fileName, mimeType, sizeBytes, isImage, dataUrl }
+  const [chatAttachBusy, setChatAttachBusy] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState(null); // { src, title, fileName }
   const [chatRecipient, setChatRecipient] = useState('전체');
   const [chatVisibilityFilter, setChatVisibilityFilter] = useState('전체');
   const [chatAuthorFilter, setChatAuthorFilter] = useState('전체');
@@ -1928,8 +1932,17 @@ export default function App() {
       return;
     }
     if (!fileDoc.dataUrl) return;
+    const isImg = (fileDoc.mimeType || '').startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(fileDoc.fileName || '');
+    if (isImg) {
+      setLightboxImage({
+        src: fileDoc.dataUrl,
+        title: fileDoc.title || fileDoc.fileName,
+        fileName: fileDoc.fileName || `${fileDoc.title || 'image'}.jpg`
+      });
+      return;
+    }
     const { url, mime } = dataUrlToBlobUrl(fileDoc.dataUrl);
-    const isPreviewable = mime === 'application/pdf' || mime.startsWith('image/') || /\.pdf$/i.test(fileDoc.fileName || '');
+    const isPreviewable = mime === 'application/pdf' || /\.pdf$/i.test(fileDoc.fileName || '');
     if (isPreviewable) {
       window.open(url, '_blank', 'noopener,noreferrer');
       setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -2055,26 +2068,163 @@ export default function App() {
     showToast('상단 고정 자료가 삭제되었습니다.');
   };
 
+  const prepareChatAttachmentFile = async (file) => {
+    if (!file) return;
+    setChatAttachBusy(true);
+    try {
+      const isImage = (file.type || '').startsWith('image/');
+      let dataUrl = '';
+      if (isImage) {
+        dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              const maxSide = 1200;
+              let { width, height } = img;
+              if (width > maxSide || height > maxSide) {
+                const ratio = Math.min(maxSide / width, maxSide / height);
+                width = Math.round(width * ratio);
+                height = Math.round(height * ratio);
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = width;
+              canvas.height = height;
+              canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+              resolve(canvas.toDataURL('image/jpeg', 0.8));
+            };
+            img.onerror = reject;
+            img.src = reader.result;
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      } else {
+        if (file.size > 720 * 1024) {
+          alert('소통방 파일 첨부는 720KB 이하 파일(PDF·Word·엑셀 등)만 가능합니다.\n용량이 큰 파일은 구글 드라이브 링크를 메시지로 공유해 주세요.');
+          return;
+        }
+        dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+      if (dataUrl.length > 950000) {
+        alert('압축 후 용량이 초과되었습니다. 더 작은 파일을 선택해 주세요.');
+        return;
+      }
+      setChatAttachment({
+        fileName: file.name || (isImage ? `스크린샷_${Date.now()}.jpg` : '첨부파일'),
+        mimeType: isImage ? 'image/jpeg' : (file.type || 'application/octet-stream'),
+        sizeBytes: file.size || 0,
+        isImage,
+        dataUrl
+      });
+    } finally {
+      setChatAttachBusy(false);
+    }
+  };
+
+  const handleOpenChatAttachment = async (att, forceDownload = false) => {
+    if (!att) return;
+    if (att.isImage && att.previewDataUrl) {
+      if (forceDownload) {
+        const { url } = dataUrlToBlobUrl(att.previewDataUrl);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = att.fileName || 'image.jpg';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } else {
+        setLightboxImage({
+          src: att.previewDataUrl,
+          title: att.fileName || '첨부 사진',
+          fileName: att.fileName || 'image.jpg'
+        });
+      }
+      return;
+    }
+    let dataUrl = att.previewDataUrl || '';
+    if (!dataUrl && att.fileId) {
+      const snap = await getDoc(doc(db, CHAT_FILES_COLLECTION, att.fileId));
+      if (!snap.exists()) {
+        alert('첨부 파일을 찾을 수 없습니다.');
+        return;
+      }
+      dataUrl = snap.data()?.dataUrl || '';
+    }
+    if (!dataUrl) return;
+    const { url, mime } = dataUrlToBlobUrl(dataUrl);
+    const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(att.fileName || '');
+    if (!forceDownload && isPdf) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } else {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = att.fileName || '첨부파일';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+  };
+
   const handleSendStaffChat = async (e) => {
     e.preventDefault();
-    if (!chatText.trim()) return;
+    if (!chatText.trim() && !chatAttachment) return;
     const resolvedRecipient = chatRecipient === '전체'
       ? ''
       : isDirector
         ? (chatRecipient !== '원장' ? chatRecipient : '')
         : '원장';
 
-    await setDoc(doc(db, STAFF_CHAT_COLLECTION, `chat_${Date.now()}`), {
+    const now = Date.now();
+    let attachmentPayload = null;
+    if (chatAttachment) {
+      if (chatAttachment.isImage) {
+        attachmentPayload = {
+          fileId: '',
+          fileName: chatAttachment.fileName,
+          mimeType: chatAttachment.mimeType,
+          sizeBytes: chatAttachment.sizeBytes,
+          isImage: true,
+          previewDataUrl: chatAttachment.dataUrl
+        };
+      } else {
+        const fileId = `cf_${now}_${Math.random().toString(36).slice(2, 6)}`;
+        await setDoc(doc(db, CHAT_FILES_COLLECTION, fileId), {
+          fileName: chatAttachment.fileName,
+          mimeType: chatAttachment.mimeType,
+          sizeBytes: chatAttachment.sizeBytes,
+          dataUrl: chatAttachment.dataUrl,
+          uploadedBy: currentUser,
+          createdAt: now
+        });
+        attachmentPayload = {
+          fileId,
+          fileName: chatAttachment.fileName,
+          mimeType: chatAttachment.mimeType,
+          sizeBytes: chatAttachment.sizeBytes,
+          isImage: false,
+          previewDataUrl: ''
+        };
+      }
+    }
+
+    await setDoc(doc(db, STAFF_CHAT_COLLECTION, `chat_${now}`), {
       tag: chatTag,
       content: chatText.trim(),
       author: currentUser,
       recipient: resolvedRecipient,
       isPrivate: Boolean(resolvedRecipient),
+      attachment: attachmentPayload,
       checkedBy: [],
       replies: [],
-      createdAt: Date.now()
+      createdAt: now
     });
     setChatText('');
+    setChatAttachment(null);
   };
 
   const handleToggleStaffChatReadCheck = async (msg) => {
@@ -2121,6 +2271,11 @@ export default function App() {
   const handleDeleteStaffChat = async (item) => {
     if (!isDirector && item.author !== currentUser) return;
     if (!window.confirm('이 메시지를 삭제하시겠습니까?')) return;
+    if (item.attachment?.fileId) {
+      try {
+        await deleteDoc(doc(db, CHAT_FILES_COLLECTION, item.attachment.fileId));
+      } catch {}
+    }
     await deleteDoc(doc(db, STAFF_CHAT_COLLECTION, item.id));
     showToast('메시지가 삭제되었습니다.');
   };
@@ -4608,7 +4763,7 @@ export default function App() {
                 )}
 
                 {pinnedNoticeFiles.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2.5 pt-0.5">
                     {pinnedNoticeFiles.map(fileDoc => {
                       const ext = (fileDoc.fileName || '').split('.').pop()?.toLowerCase() || '';
                       const isLink = Boolean(fileDoc.externalUrl);
@@ -4616,42 +4771,80 @@ export default function App() {
                       const isWord = !isLink && (ext === 'doc' || ext === 'docx');
                       const isExcel = !isLink && (ext === 'xls' || ext === 'xlsx' || ext === 'csv');
                       const isImg = !isLink && (fileDoc.mimeType || '').startsWith('image/');
-                      const badge = isLink
-                        ? { text: '링크', cls: 'bg-indigo-100 text-indigo-800 border-indigo-200' }
+                      const style = isLink
+                        ? {
+                            text: '링크',
+                            badgeCls: 'bg-violet-600 text-white',
+                            cardCls: 'bg-violet-100/95 border-2 border-violet-400 hover:bg-violet-200/80 text-violet-950',
+                            dlCls: 'text-violet-700 hover:bg-violet-300/60'
+                          }
                         : isPdf
-                        ? { text: 'PDF', cls: 'bg-rose-100 text-rose-800 border-rose-200' }
+                        ? {
+                            text: 'PDF',
+                            badgeCls: 'bg-rose-600 text-white',
+                            cardCls: 'bg-rose-100/95 border-2 border-rose-400 hover:bg-rose-200/80 text-rose-950',
+                            dlCls: 'text-rose-700 hover:bg-rose-300/60'
+                          }
                         : isWord
-                        ? { text: 'WORD', cls: 'bg-sky-100 text-sky-800 border-sky-200' }
+                        ? {
+                            text: 'WORD',
+                            badgeCls: 'bg-sky-600 text-white',
+                            cardCls: 'bg-sky-100/95 border-2 border-sky-400 hover:bg-sky-200/80 text-sky-950',
+                            dlCls: 'text-sky-700 hover:bg-sky-300/60'
+                          }
                         : isExcel
-                        ? { text: 'EXCEL', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+                        ? {
+                            text: 'EXCEL',
+                            badgeCls: 'bg-emerald-600 text-white',
+                            cardCls: 'bg-emerald-100/95 border-2 border-emerald-400 hover:bg-emerald-200/80 text-emerald-950',
+                            dlCls: 'text-emerald-700 hover:bg-emerald-300/60'
+                          }
                         : isImg
-                        ? { text: 'IMG', cls: 'bg-amber-100 text-amber-800 border-amber-200' }
-                        : { text: 'FILE', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+                        ? {
+                            text: '사진',
+                            badgeCls: 'bg-orange-500 text-white',
+                            cardCls: 'bg-orange-100/95 border-2 border-orange-400 hover:bg-orange-200/80 text-orange-950',
+                            dlCls: 'text-orange-700 hover:bg-orange-300/60'
+                          }
+                        : {
+                            text: 'FILE',
+                            badgeCls: 'bg-indigo-600 text-white',
+                            cardCls: 'bg-indigo-100/95 border-2 border-indigo-400 hover:bg-indigo-200/80 text-indigo-950',
+                            dlCls: 'text-indigo-700 hover:bg-indigo-300/60'
+                          };
 
                       return (
                         <div
                           key={`pin_file_${fileDoc.id}`}
-                          className="bg-white border border-amber-300/90 hover:border-indigo-400 rounded-xl px-3 py-2 flex items-center gap-2 shadow-2xs transition-colors max-w-full"
+                          className={`rounded-xl px-3 py-2 flex items-center gap-2 shadow-xs transition-all max-w-full ${style.cardCls}`}
                         >
                           <button
                             type="button"
                             onClick={() => openPinnedNoticeFile(fileDoc)}
-                            className="flex items-center gap-1.5 min-w-0 text-left group cursor-pointer"
+                            className="flex items-center gap-2 min-w-0 text-left group cursor-pointer"
                             title={isPdf || isImg ? '클릭하여 바로 보기' : isLink ? '새 탭에서 열기' : '클릭하여 다운로드'}
                           >
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold border shrink-0 ${badge.cls}`}>
-                              {badge.text}
-                            </span>
-                            <span className="text-xs font-extrabold text-slate-900 group-hover:text-indigo-700 group-hover:underline truncate">
+                            {isImg && fileDoc.dataUrl ? (
+                              <img
+                                src={fileDoc.dataUrl}
+                                alt={fileDoc.title || fileDoc.fileName}
+                                className="w-8 h-8 rounded-lg object-cover border border-orange-300 shrink-0"
+                              />
+                            ) : (
+                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-black tracking-wide shrink-0 shadow-2xs ${style.badgeCls}`}>
+                                {style.text}
+                              </span>
+                            )}
+                            <span className="text-xs sm:text-sm font-extrabold group-hover:underline truncate">
                               {fileDoc.title || fileDoc.fileName}
                             </span>
-                            {isLink && <ExternalLink className="w-3 h-3 text-indigo-500 shrink-0" />}
+                            {isLink && <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />}
                           </button>
                           {!isLink && (
                             <button
                               type="button"
                               onClick={() => downloadPinnedNoticeFile(fileDoc)}
-                              className="p-1 rounded-md text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
+                              className={`p-1 rounded-lg shrink-0 transition-colors ${style.dlCls}`}
                               title="파일 다운로드"
                             >
                               <Download className="w-3.5 h-3.5" />
@@ -4661,7 +4854,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => handleDeletePinnedNoticeFile(fileDoc)}
-                              className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0"
+                              className="p-1 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-white/70 shrink-0 transition-colors"
                               title="자료 삭제"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -4932,13 +5125,86 @@ export default function App() {
                               <div
                                 onDoubleClick={() => handleToggleStaffChatReadCheck(msg)}
                                 title="더블클릭하면 🟥 확인 표시가 됩니다"
-                                className={`rounded-2xl ${isMine ? 'rounded-tr-xs' : 'rounded-tl-xs'} px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border select-none cursor-pointer transition-all ${
+                                className={`rounded-2xl ${isMine ? 'rounded-tr-xs' : 'rounded-tl-xs'} px-3.5 py-2.5 shadow-2xs text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border select-none cursor-pointer transition-all space-y-2 ${
                                   isSecret
                                     ? 'bg-violet-50 text-slate-900 border-violet-400 ring-1 ring-violet-300/70'
                                     : authorTheme.bubble
                                 }`}
                               >
-                                {renderTextWithLinks(msg.content)}
+                                {msg.content && <div>{renderTextWithLinks(msg.content)}</div>}
+                                {msg.attachment && (() => {
+                                  const att = msg.attachment;
+                                  if (att.isImage && att.previewDataUrl) {
+                                    return (
+                                      <div className="space-y-1">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => { e.stopPropagation(); handleOpenChatAttachment(att, false); }}
+                                          onDoubleClick={(e) => e.stopPropagation()}
+                                          className="block rounded-xl overflow-hidden border border-black/15 bg-white shadow-2xs hover:opacity-95 transition-opacity cursor-zoom-in"
+                                          title="클릭하여 사진 크게 보기"
+                                        >
+                                          <img
+                                            src={att.previewDataUrl}
+                                            alt={att.fileName || '첨부 사진'}
+                                            className="max-h-52 max-w-[260px] object-contain bg-slate-50"
+                                          />
+                                        </button>
+                                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-600 px-0.5">
+                                          <span className="truncate max-w-[180px]">{att.fileName}</span>
+                                          <button
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); handleOpenChatAttachment(att, true); }}
+                                            onDoubleClick={(e) => e.stopPropagation()}
+                                            className="font-bold text-indigo-700 hover:underline inline-flex items-center gap-0.5 shrink-0"
+                                          >
+                                            <Download className="w-3 h-3" />저장
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                  const ext = (att.fileName || '').split('.').pop()?.toLowerCase() || '';
+                                  const isPdf = ext === 'pdf' || att.mimeType === 'application/pdf';
+                                  const isWord = ext === 'doc' || ext === 'docx';
+                                  const isExcel = ext === 'xls' || ext === 'xlsx' || ext === 'csv';
+                                  const fBadge = isPdf
+                                    ? { t: 'PDF', b: 'bg-rose-600 text-white', c: 'bg-rose-50 border-rose-300 text-rose-950' }
+                                    : isWord
+                                    ? { t: 'WORD', b: 'bg-sky-600 text-white', c: 'bg-sky-50 border-sky-300 text-sky-950' }
+                                    : isExcel
+                                    ? { t: 'EXCEL', b: 'bg-emerald-600 text-white', c: 'bg-emerald-50 border-emerald-300 text-emerald-950' }
+                                    : { t: 'FILE', b: 'bg-indigo-600 text-white', c: 'bg-indigo-50 border-indigo-300 text-indigo-950' };
+                                  return (
+                                    <div
+                                      onClick={(e) => e.stopPropagation()}
+                                      onDoubleClick={(e) => e.stopPropagation()}
+                                      className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 shadow-2xs ${fBadge.c}`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenChatAttachment(att, false)}
+                                        className="flex items-center gap-1.5 min-w-0 text-left group cursor-pointer"
+                                        title={isPdf ? '클릭하여 PDF 보기' : '클릭하여 다운로드'}
+                                      >
+                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${fBadge.b}`}>
+                                          {fBadge.t}
+                                        </span>
+                                        <span className="text-xs font-extrabold group-hover:underline truncate max-w-[180px]">
+                                          {att.fileName}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenChatAttachment(att, true)}
+                                        className="p-1 rounded-md hover:bg-black/10 shrink-0"
+                                        title="파일 다운로드"
+                                      >
+                                        <Download className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
                               </div>
                               <div className={`flex flex-col gap-0.5 shrink-0 pb-0.5 ${isMine ? 'items-end' : 'items-start'}`}>
                                 <span className="text-[10px] text-slate-500">{formatNoticeTime(msg.createdAt)}</span>
@@ -5024,22 +5290,84 @@ export default function App() {
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-bold text-slate-400 mr-0.5">말머리:</span>
-                    {[{ label: '전달', active: 'bg-slate-800 text-white border-slate-800' }, { label: '새교재', active: 'bg-orange-500 text-white border-orange-500' }, { label: '교재완료', active: 'bg-emerald-600 text-white border-emerald-600' }, { label: '결석', active: 'bg-rose-600 text-white border-rose-600' }].map(t => (
-                      <button key={t.label} type="button" onClick={() => setChatTag(t.label)} className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${chatTag === t.label ? t.active : 'bg-slate-50 text-slate-600 border-slate-200'}`}>{t.label}</button>
-                    ))}
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-bold text-slate-400 mr-0.5">말머리:</span>
+                      {[{ label: '전달', active: 'bg-slate-800 text-white border-slate-800' }, { label: '새교재', active: 'bg-orange-500 text-white border-orange-500' }, { label: '교재완료', active: 'bg-emerald-600 text-white border-emerald-600' }, { label: '결석', active: 'bg-rose-600 text-white border-rose-600' }].map(t => (
+                        <button key={t.label} type="button" onClick={() => setChatTag(t.label)} className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${chatTag === t.label ? t.active : 'bg-slate-50 text-slate-600 border-slate-200'}`}>{t.label}</button>
+                      ))}
+                    </div>
+                    <label className="px-2.5 py-1 rounded-full text-[11px] font-extrabold border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 cursor-pointer inline-flex items-center gap-1 transition-colors">
+                      <Paperclip className="w-3 h-3" />
+                      {chatAttachBusy ? '준비중...' : '사진·파일 첨부'}
+                      <input
+                        type="file"
+                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.hwp,.ppt,.pptx"
+                        disabled={chatAttachBusy}
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) prepareChatAttachmentFile(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
                   </div>
+
+                  {chatAttachment && (
+                    <div className="flex items-center justify-between gap-2 bg-indigo-50/80 border border-indigo-200 rounded-xl p-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {chatAttachment.isImage ? (
+                          <img
+                            src={chatAttachment.dataUrl}
+                            alt={chatAttachment.fileName}
+                            className="w-12 h-12 rounded-lg object-cover border border-indigo-200 bg-white shrink-0"
+                          />
+                        ) : (
+                          <span className="px-2 py-1 rounded-md bg-indigo-600 text-white text-[10px] font-black shrink-0">FILE</span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-slate-900 truncate">{chatAttachment.fileName}</div>
+                          <div className="text-[10px] text-indigo-700 font-semibold">
+                            {chatAttachment.isImage ? '그림 미리보기 준비됨 · 전송을 누르세요' : '파일 첨부 준비됨 · 전송을 누르세요'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setChatAttachment(null)}
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-white shrink-0"
+                        title="첨부 취소"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
                   <div className="flex gap-2 items-end">
                     <textarea
                       rows={2}
                       placeholder={
                         chatRecipient !== '전체'
-                          ? `🔒 ${chatRecipient === '원장' ? '원장님' : `${chatRecipient}님`}에게만 보이는 비밀 메시지를 입력하세요... (Enter 전송)`
-                          : `${currentUser} 이름으로 전달할 내용을 입력하세요... (Enter 전송)`
+                          ? `🔒 ${chatRecipient === '원장' ? '원장님' : `${chatRecipient}님`}에게만 보이는 비밀 메시지... (사진 붙여넣기 Ctrl+V 가능)`
+                          : `${currentUser} 이름으로 전달할 내용 입력... (사진 붙여넣기 Ctrl+V 가능 · Enter 전송)`
                       }
                       value={chatText}
                       onChange={(e) => setChatText(e.target.value)}
+                      onPaste={(e) => {
+                        const items = e.clipboardData?.items;
+                        if (!items) return;
+                        for (let i = 0; i < items.length; i++) {
+                          if (items[i].type && items[i].type.startsWith('image/')) {
+                            const f = items[i].getAsFile();
+                            if (f) {
+                              e.preventDefault();
+                              prepareChatAttachmentFile(f);
+                              break;
+                            }
+                          }
+                        }
+                      }}
                       onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendStaffChat(e); } }}
                       className={`flex-1 p-2 border rounded-xl text-xs sm:text-sm resize-none focus:outline-none bg-white ${
                         chatRecipient !== '전체' ? 'border-violet-400 focus:border-violet-600' : 'border-slate-300 focus:border-indigo-600'
@@ -8757,6 +9085,52 @@ export default function App() {
           />
         )}
       </main>
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-extrabold truncate">{lightboxImage.title}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { url } = dataUrlToBlobUrl(lightboxImage.src);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = lightboxImage.fileName || 'image.jpg';
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 5000);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" />저장
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightboxImage(null)}
+                  className="p-1 rounded-lg hover:bg-white/15 text-slate-200"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 bg-slate-100 flex items-center justify-center overflow-auto">
+              <img
+                src={lightboxImage.src}
+                alt={lightboxImage.title}
+                className="max-h-[75vh] max-w-full object-contain rounded-lg shadow-sm bg-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {pauseModalStudent && isDirector && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setPauseModalStudent(null)}>
