@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import StaffHrPage from './components/StaffHrPage';
 import AcademyExpensePage from './components/AcademyExpensePage';
+import ExamManagementPage from './components/ExamManagementPage';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCcI1KhNNNAIPOkcbz9xw_WgATMgFPPTjw",
@@ -1334,6 +1335,7 @@ export default function App() {
     setShowStaffModal(false);
     setTtIsDraftMode(false);
     setShowTtPlacementSummary(false);
+    setActiveTab('notices');
     sessionStorage.removeItem('academy_user');
     setCurrentUser('');
     setPinInput('');
@@ -4649,6 +4651,11 @@ export default function App() {
           <button onClick={() => setActiveTab('report')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'report' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500'}`}>
             <FileText className="w-4 h-4" />월말 보고서
           </button>
+          {isDirector && (
+            <button onClick={() => setActiveTab('exam_scores')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'exam_scores' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500'}`}>
+              <Lock className="w-3.5 h-3.5" />시험성적관리
+            </button>
+          )}
           <button onClick={() => setActiveTab('assign')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'assign' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'}`}>
             <UserCheck className="w-4 h-4" />학생 명단 ({allRosterStudents.length})
           </button>
@@ -9099,6 +9106,16 @@ export default function App() {
             isDirector={isDirector}
             onClose={() => setActiveTab(prevTabBeforeStaffHr || 'notices')}
             onOpenStaffHr={() => openStaffManageModal('active')}
+            showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'exam_scores' && isDirector && (
+          <ExamManagementPage
+            db={db}
+            isDirector={isDirector}
+            activeStaffNames={activeStaffNames}
+            allRosterStudents={allRosterStudents}
             showToast={showToast}
           />
         )}
