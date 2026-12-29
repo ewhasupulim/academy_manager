@@ -517,7 +517,7 @@ const buildReportPageHtml = (record, analysis, comments, examMeta) => {
         </div>
         <div class="rp-metrics-row rp-metrics-bottom">
           <div class="rp-m-item">
-            <div class="rp-m-lbl">과정 평균 대비</div>
+            <div class="rp-m-lbl">학년 평균 대비</div>
             <div class="rp-m-val">${escapeHtml(diffStr)}</div>
           </div>
           <div class="rp-m-item">
@@ -899,7 +899,7 @@ const buildCompareReportPageHtml = (origRec, origAnalysis, retakeRec, retakeAnal
       <div class="rp-cmp-card" style="border-top:3.5px solid ${retakeAnalysis.gradeInfo.ring};">
         <div class="rp-cmp-lbl">재시험 최종 결과</div>
         <div class="rp-cmp-score" style="color:${retakeAnalysis.gradeInfo.color};">${retakeAnalysis.score.toFixed(1)}<span style="font-size:10pt;font-weight:700;">점</span></div>
-        <div class="rp-cmp-sub">정답 ${retakeAnalysis.correctCount} / 오답 ${retakeAnalysis.wrongCount} (과정평균 ${escapeHtml(avgDiffStr)})</div>
+        <div class="rp-cmp-sub">정답 ${retakeAnalysis.correctCount} / 오답 ${retakeAnalysis.wrongCount} (학년평균 ${escapeHtml(avgDiffStr)})</div>
         <span class="rp-cmp-pill" style="background:${retakeAnalysis.gradeInfo.bg};color:${retakeAnalysis.gradeInfo.color};">${escapeHtml(retakeAnalysis.gradeInfo.code)} · ${escapeHtml(retakeAnalysis.gradeInfo.sub)}</span>
       </div>
     </div>
@@ -1416,8 +1416,8 @@ export default function ExamManagementPage({
       return;
     }
     const header = [
-      '연번', '담당교사', '과정', '반', '학생명', '응시일', '틀린 문항 번호',
-      '정답수', '오답수', '환산점수', '성취등급', '과정평균대비',
+      '연번', '담당교사', '학년', '반', '학생명', '응시일', '틀린 문항 번호',
+      '정답수', '오답수', '환산점수', '성취등급', '학년평균대비',
       '1단원(%)', '2단원(%)', '3단원(%)', '4단원(%)', '5단원(%)', '6단원(%)',
       '기본(%)', '실력(%)', '심화(%)',
       '최약단원', '취약난이도', '관찰메모'
@@ -1983,7 +1983,7 @@ export default function ExamManagementPage({
       {/* Course Average Strip + Filters */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-3 shadow-2xs">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-extrabold text-slate-600 mr-1">과정별 평균:</span>
+          <span className="text-xs font-extrabold text-slate-600 mr-1">학년별 평균:</span>
           <button
             type="button"
             onClick={() => setCourseFilter('전체')}
@@ -2100,14 +2100,14 @@ export default function ExamManagementPage({
               <thead className="bg-slate-900 text-white">
                 <tr>
                   <th className="py-2.5 px-3 font-bold text-center w-10">#</th>
-                  <th className="py-2.5 px-3 font-bold">과정</th>
+                  <th className="py-2.5 px-3 font-bold">학년</th>
                   <th className="py-2.5 px-3 font-bold">학생명</th>
                   <th className="py-2.5 px-3 font-bold">반 / 담임</th>
                   <th className="py-2.5 px-3 font-bold">응시일</th>
                   <th className="py-2.5 px-3 font-bold text-center">정답/오답</th>
                   <th className="py-2.5 px-3 font-bold text-right">환산점수</th>
                   <th className="py-2.5 px-3 font-bold text-center">등급</th>
-                  <th className="py-2.5 px-3 font-bold text-right">과정평균 대비</th>
+                  <th className="py-2.5 px-3 font-bold text-right">학년평균 대비</th>
                   <th className="py-2.5 px-3 font-bold">집중 성장 영역</th>
                   <th className="py-2.5 px-3 font-bold text-center">보고서 / 관리</th>
                 </tr>
@@ -2298,7 +2298,7 @@ export default function ExamManagementPage({
                     </datalist>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">시험지 (과정)</label>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">시험지 (학년)</label>
                     <select
                       value={editingRecord.course}
                       onChange={e => setEditingRecord({ ...editingRecord, course: e.target.value })}
