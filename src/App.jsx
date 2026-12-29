@@ -2397,6 +2397,7 @@ export default function App() {
         classTime: st.classTime || fallbackClass || latestClassFromLogs[key] || '',
         school: st.school || '',
         birthDate: st.birthDate || '',
+        memo: st.memo || '',
         parentPhone: st.parentPhone || '',
         status: st.status || 'active',
         pauseDate: st.pauseDate || '',
@@ -2720,6 +2721,7 @@ export default function App() {
       classTime: existing.classTime ?? stu.classTime ?? '',
       school: existing.school ?? stu.school ?? '',
       birthDate: existing.birthDate ?? stu.birthDate ?? '',
+      memo: existing.memo ?? stu.memo ?? '',
       status: 'paused',
       pauseDate: pauseDateInput || getTodayStr(),
       expectedReturnDate: pauseReturnDateInput.trim(),
@@ -2847,6 +2849,21 @@ export default function App() {
       updatedAt: Date.now()
     }, { merge: true });
     showToast(newBirthVal.trim() ? `${studentName}(${grade}) 생년월일이 [${newBirthVal.trim()}]로 저장되었습니다.` : `${studentName}(${grade}) 생년월일이 해제되었습니다.`);
+  };
+
+  const handleUpdateStudentMemo = async (studentName, grade, newMemoVal) => {
+    if (!currentUser) return;
+    const docId = `${studentName}_${grade}`;
+    const trimmed = newMemoVal.trim();
+    await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+      studentName,
+      grade,
+      memo: trimmed,
+      teacher: studentTeachers[docId]?.teacher || '',
+      classTime: studentTeachers[docId]?.classTime || '',
+      updatedAt: Date.now()
+    }, { merge: true });
+    showToast(trimmed ? `${studentName}(${grade}) 메모가 저장되었습니다.` : `${studentName}(${grade}) 메모가 삭제되었습니다.`);
   };
 
   const handleBulkAssignPaste = async () => {
@@ -3667,7 +3684,7 @@ export default function App() {
   const filteredAssignStudents = useMemo(() => {
     const list = allRosterStudents.filter(stu => {
       if (gradeFilter !== '전체' && stu.grade !== gradeFilter) return false;
-      if (searchQuery && !stu.studentName.includes(searchQuery) && !(stu.school || '').includes(searchQuery)) return false;
+      if (searchQuery && !stu.studentName.includes(searchQuery) && !(stu.school || '').includes(searchQuery) && !(stu.memo || '').includes(searchQuery)) return false;
       if (assignTeacherFilter === '미배정' && stu.assignedTeacher) return false;
       if (assignTeacherFilter !== '전체' && assignTeacherFilter !== '미배정' && stu.assignedTeacher !== assignTeacherFilter) return false;
       const stuSchool = (stu.school || '').trim();
@@ -3687,7 +3704,7 @@ export default function App() {
     }
     const sorted = sortRosterList(targetList, assignSortBy);
 
-    const header = ['번호', '학생이름', '학교', '학년', '담당교사', '수업반', '생년월일'];
+    const header = ['번호', '학생이름', '학교', '학년', '담당교사', '수업반', '생년월일', '메모'];
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = sorted.map((stu, idx) => [
       idx + 1,
@@ -3696,7 +3713,8 @@ export default function App() {
       stu.grade || '',
       stu.assignedTeacher || '미배정',
       stu.classTime || '',
-      stu.birthDate || ''
+      stu.birthDate || '',
+      stu.memo || ''
     ].map(esc).join(','));
 
     const csv = '\uFEFF' + [header.map(esc).join(','), ...rows].join('\r\n');
@@ -8678,7 +8696,7 @@ export default function App() {
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    placeholder="학생 이름 또는 학교명으로 검색..."
+                    placeholder="학생 이름, 학교명 또는 메모로 검색..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
@@ -8828,6 +8846,26 @@ export default function App() {
                           }}
                           onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
                           className="w-full text-xs font-semibold text-slate-800 bg-transparent focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className={`px-2 py-1 border rounded-lg focus-within:bg-white focus-within:border-indigo-500 transition-colors ${
+                        stu.memo ? 'bg-amber-50/75 border-amber-200' : 'bg-white/90 border-slate-200'
+                      }`}>
+                        <div className="text-[10px] font-bold text-slate-400 mb-0.5">📝 메모</div>
+                        <textarea
+                          rows={2}
+                          key={`memo_${stu.key}_${stu.memo}`}
+                          defaultValue={stu.memo || ''}
+                          placeholder="특이사항·메모 입력 (바깥 클릭 시 저장)"
+                          onBlur={(e) => {
+                            if (e.target.value.trim() !== (stu.memo || '')) {
+                              handleUpdateStudentMemo(stu.studentName, stu.grade, e.target.value);
+                            }
+                          }}
+                          className="w-full text-xs font-medium text-slate-800 bg-transparent focus:outline-none resize-y leading-snug placeholder:text-slate-400"
                         />
                       </div>
                     </div>
