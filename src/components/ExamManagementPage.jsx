@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch
 } from 'firebase/firestore';
@@ -6,9 +6,10 @@ import * as XLSX from 'xlsx';
 import {
   FileSpreadsheet, Upload, Download, Printer, Plus, Search, Trash2,
   Edit3, FileText, Sparkles, Check, X, Award, BarChart3, Lock, RefreshCw, Eye,
-  Link2, ExternalLink
+  Link2, ExternalLink, Image as ImageIcon
 } from 'lucide-react';
 import { DEFAULT_EXAM_BLUEPRINTS } from '../data/examBlueprints';
+import { exportSingleReportFile, exportBatchReportsZip } from '../utils/reportExporter';
 
 export const EXAMS_COLLECTION = 'academy_exams_v1';
 export const EXAM_SCORES_COLLECTION = 'academy_exam_scores_v1';
@@ -1061,6 +1062,9 @@ export default function ExamManagementPage({
   const [importingExcel, setImportingExcel] = useState(false);
   const [driveUrlInput, setDriveUrlInput] = useState('');
   const [importingDrive, setImportingDrive] = useState(false);
+  const [batchDownloadModal, setBatchDownloadModal] = useState(null); // null | { kind: 'compare' | 'filtered' }
+  const [exportProgress, setExportProgress] = useState(null); // null | { current, total, label, modeLabel }
+  const exportCancelRef = useRef(false);
 
   useEffect(() => {
     if (!isDirector) return;
@@ -1595,6 +1599,125 @@ export default function ExamManagementPage({
     );
   };
 
+  const handleDownloadSingleFile = async (format) => {
+    if (!reportTarget || !reportComments || exportProgress) return;
+    const isCompare = reportTarget.mode === 'compare';
+    const baseStudent = isCompare
+      ? parseRetakeName(reportTarget.origRec.studentName).baseName
+      : (reportTarget.studentName || '').trim();
+    const courseTag = isCompare ? (reportTarget.retakeRec.course || reportTarget.origRec.course) : reportTarget.course;
+    const fileBaseName = isCompare
+      ? `${baseStudent}_${courseTag}_재시험비교보고서`
+      : `${baseStudent}_${courseTag}_성취도평가보고서`;
+    const html = isCompare
+      ? buildCompareReportPageHtml(
+          reportTarget.origRec,
+          reportTarget.origRec.analysis,
+          reportTarget.retakeRec,
+          reportTarget.retakeRec.analysis,
+          reportTarget.cmp,
+          reportComments,
+          currentExam
+        )
+      : buildReportPageHtml(reportTarget, reportTarget.analysis, reportComments, currentExam);
+
+    setExportProgress({
+      current: 1,
+      total: 1,
+      label: `${baseStudent} (${format.toUpperCase()} 파일 생성 중...)`,
+      modeLabel: format === 'jpg' ? 'JPG 이미지 저장' : 'PDF 파일 저장'
+    });
+    try {
+      await exportSingleReportFile({
+        html,
+        fileBaseName,
+        format,
+        coreStyles: REPORT_CORE_STYLES
+      });
+      showToast(
+        format === 'jpg'
+          ? `${baseStudent} 학생 보고서 JPG(1p·2p)가 저장되었습니다!`
+          : `${baseStudent} 학생 보고서 PDF 파일이 저장되었습니다!`
+      );
+    } catch (err) {
+      alert('보고서 파일 생성 중 오류가 발생했습니다.\n' + err.message);
+    } finally {
+      setExportProgress(null);
+    }
+  };
+
+  const handleRunBatchExport = async (kind, format) => {
+    setBatchDownloadModal(null);
+    if (format === 'print') {
+      if (kind === 'compare') handlePrintBatchCompareReports();
+      else handlePrintBatchReports();
+      return;
+    }
+
+    let items = [];
+    let zipFileName = '';
+    if (kind === 'compare') {
+      if (retakePairing.pairs.length === 0) {
+        alert('매칭된 재시험 학생(예: 이름 + 이름(재))이 없습니다.');
+        return;
+      }
+      items = retakePairing.pairs.map(({ origRec, retakeRec, cmp }) => {
+        const autoC = generateDefaultCompareComments(origRec, origRec.analysis, retakeRec, retakeRec.analysis, cmp, currentExam);
+        const mergedC = retakeRec.savedCompareComments ? { ...autoC, ...retakeRec.savedCompareComments } : autoC;
+        const baseName = parseRetakeName(origRec.studentName).baseName;
+        const crs = retakeRec.course || origRec.course || '';
+        return {
+          label: `${baseName} (${crs})`,
+          fileBaseName: `${baseName}_${crs}_재시험비교보고서`,
+          html: buildCompareReportPageHtml(origRec, origRec.analysis, retakeRec, retakeRec.analysis, cmp, mergedC, currentExam)
+        };
+      });
+      zipFileName = `${currentExam.shortTitle}_비교보고서_${format.toUpperCase()}_${items.length}명`;
+    } else {
+      if (filteredScores.length === 0) {
+        alert('다운로드할 학생이 없습니다.');
+        return;
+      }
+      items = filteredScores.map(rec => {
+        const autoC = generateDefaultComments(rec, rec.analysis, currentExam);
+        const mergedC = rec.savedComments ? { ...autoC, ...rec.savedComments } : autoC;
+        return {
+          label: `${rec.studentName} (${rec.course})`,
+          fileBaseName: `${rec.studentName}_${rec.course}_성취도평가보고서`,
+          html: buildReportPageHtml(rec, rec.analysis, mergedC, currentExam)
+        };
+      });
+      zipFileName = `${currentExam.shortTitle}_개별보고서_${format.toUpperCase()}_${items.length}건`;
+    }
+
+    exportCancelRef.current = false;
+    setExportProgress({
+      current: 0,
+      total: items.length,
+      label: '보고서 렌더링 준비 중...',
+      modeLabel: `학생별 개별 ${format.toUpperCase()} (ZIP) 생성`
+    });
+    try {
+      const res = await exportBatchReportsZip({
+        items,
+        format,
+        zipFileName,
+        coreStyles: REPORT_CORE_STYLES,
+        cancelRef: exportCancelRef,
+        onProgress: (p) => setExportProgress(prev => prev ? { ...prev, ...p } : p)
+      });
+      if (res.cancelled) {
+        showToast(`다운로드가 중단되었습니다. (${res.completed}/${items.length}건 진행)`);
+      } else {
+        showToast(`총 ${res.completed}건의 개별 ${format.toUpperCase()} 보고서가 ZIP 파일로 저장되었습니다!`);
+      }
+    } catch (err) {
+      alert('일괄 파일 생성 중 오류가 발생했습니다.\n' + err.message);
+    } finally {
+      setExportProgress(null);
+    }
+  };
+
   const handlePrintBatchCompareReports = () => {
     if (retakePairing.pairs.length === 0) {
       alert('매칭된 재시험 학생(예: 이름 + 이름(재))이 없습니다.');
@@ -1738,19 +1861,19 @@ export default function ExamManagementPage({
             {retakePairing.pairs.length > 0 && (
               <button
                 type="button"
-                onClick={handlePrintBatchCompareReports}
+                onClick={() => setBatchDownloadModal({ kind: 'compare' })}
                 className="px-3.5 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs"
               >
-                <RefreshCw className="w-3.5 h-3.5" />비교 보고서 일괄 PDF ({retakePairing.pairs.length}명)
+                <Download className="w-3.5 h-3.5" />비교 보고서 받기 ({retakePairing.pairs.length}명 · PDF/JPG)
               </button>
             )}
             <button
               type="button"
-              onClick={handlePrintBatchReports}
+              onClick={() => setBatchDownloadModal({ kind: 'filtered' })}
               disabled={filteredScores.length === 0}
               className="px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs"
             >
-              <Printer className="w-4 h-4" />표시 목록 일괄 보고서 PDF ({filteredScores.length}건)
+              <Download className="w-4 h-4" />표시 목록 일괄 받기 ({filteredScores.length}건 · PDF/JPG)
             </button>
           </div>
         </div>
@@ -2373,10 +2496,29 @@ export default function ExamManagementPage({
                 )}
                 <button
                   type="button"
-                  onClick={handlePrintSingleReport}
-                  className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs"
+                  disabled={Boolean(exportProgress)}
+                  onClick={() => handleDownloadSingleFile('pdf')}
+                  className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
+                  title="이 학생의 A4 2장 PDF 파일 바로 다운로드"
                 >
-                  <Printer className="w-4 h-4" />PDF 저장 / 인쇄 (A4 2장)
+                  <Download className="w-3.5 h-3.5" />PDF 저장
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(exportProgress)}
+                  onClick={() => handleDownloadSingleFile('jpg')}
+                  className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
+                  title="카톡·문자 발송용 고화질 JPG(1p·2p) 바로 다운로드"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />JPG 저장
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintSingleReport}
+                  className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center gap-1 border border-white/20"
+                  title="인쇄 미리보기 창 열기"
+                >
+                  <Printer className="w-3.5 h-3.5" />인쇄
                 </button>
                 <button type="button" onClick={() => setReportTarget(null)} className="p-1 text-slate-300 hover:text-white">
                   <X className="w-5 h-5" />
@@ -2389,7 +2531,7 @@ export default function ExamManagementPage({
               {/* Left Editor */}
               <div className="lg:col-span-4 bg-white border-r border-slate-200 p-4 overflow-y-auto space-y-3.5">
                 <div className="text-xs font-extrabold text-slate-800 bg-blue-50 border border-blue-200 rounded-xl p-2.5">
-                  ✏️ 왼쪽에서 문구를 다듬으면 오른쪽 A4 보고서에 실시간 반영됩니다. 완료 후 상단 <strong>[PDF 저장 / 인쇄]</strong>를 누르세요.
+                  ✏️ 왼쪽에서 문구를 다듬으면 오른쪽 A4 보고서에 실시간 반영됩니다. 완료 후 상단 <strong>[PDF 저장]</strong> 또는 <strong>[JPG 저장]</strong>을 누르세요.
                 </div>
 
                 {isCompare ? (
@@ -2525,6 +2667,109 @@ export default function ExamManagementPage({
         </div>
         );
       })()}
+      {/* ================= 일괄 보고서 형식 선택 모달 (개별 PDF / 개별 JPG / 통합 인쇄) ================= */}
+      {batchDownloadModal && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" onClick={() => setBatchDownloadModal(null)}>
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">
+                  {batchDownloadModal.kind === 'compare'
+                    ? `1차·재시험 비교 보고서 받기 (${retakePairing.pairs.length}명)`
+                    : `표시 목록 보고서 받기 (${filteredScores.length}건)`}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  학생 한 명씩 따로 발송하려면 <strong>개별 PDF</strong> 또는 <strong>개별 JPG</strong>를 선택하세요!
+                </p>
+              </div>
+              <button type="button" onClick={() => setBatchDownloadModal(null)} className="p-1 text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => handleRunBatchExport(batchDownloadModal.kind, 'pdf')}
+                className="w-full p-3.5 rounded-xl border-2 border-blue-200 bg-blue-50/70 hover:bg-blue-100/80 text-left transition-colors flex items-start gap-3"
+              >
+                <div className="p-2 rounded-lg bg-blue-600 text-white shrink-0">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-blue-950">학생별 개별 PDF 파일 (ZIP 묶음)</div>
+                  <div className="text-xs text-blue-800/80 mt-0.5">
+                    학생마다 따로 A4 2장짜리 PDF(<code>박서안_보고서.pdf</code> 등)를 생성해 ZIP으로 한 번에 받습니다.
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleRunBatchExport(batchDownloadModal.kind, 'jpg')}
+                className="w-full p-3.5 rounded-xl border-2 border-amber-200 bg-amber-50/70 hover:bg-amber-100/80 text-left transition-colors flex items-start gap-3"
+              >
+                <div className="p-2 rounded-lg bg-amber-500 text-white shrink-0">
+                  <ImageIcon className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-amber-950">학생별 개별 JPG 이미지 (ZIP 묶음 · 카톡 발송 추천)</div>
+                  <div className="text-xs text-amber-900/80 mt-0.5">
+                    학생마다 고화질 이미지(<code>박서안_1p.jpg</code>, <code>2p.jpg</code>)로 저장해 카톡·문자에 바로 보낼 수 있습니다.
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleRunBatchExport(batchDownloadModal.kind, 'print')}
+                className="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition-colors flex items-center gap-3"
+              >
+                <div className="p-2 rounded-lg bg-slate-700 text-white shrink-0">
+                  <Printer className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900">한 파일로 통합 인쇄 / PDF 저장</div>
+                  <div className="text-[11px] text-slate-500">전체 학생을 하나의 인쇄창으로 바로 엽니다.</div>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= PDF / JPG 생성 진행률 오버레이 ================= */}
+      {exportProgress && (
+        <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-3 text-center">
+            <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+              <RefreshCw className="w-5 h-5 animate-spin" />
+            </div>
+            <div>
+              <div className="text-sm font-extrabold text-slate-900">{exportProgress.modeLabel}</div>
+              <div className="text-xs text-slate-600 mt-1 font-semibold">{exportProgress.label}</div>
+            </div>
+            <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-600 transition-all duration-200 rounded-full"
+                style={{ width: `${exportProgress.total > 0 ? Math.round((exportProgress.current / exportProgress.total) * 100) : 10}%` }}
+              />
+            </div>
+            <div className="text-xs font-bold text-slate-500">
+              {exportProgress.current} / {exportProgress.total} ({exportProgress.total > 0 ? Math.round((exportProgress.current / exportProgress.total) * 100) : 0}%)
+            </div>
+            {exportProgress.total > 1 && (
+              <button
+                type="button"
+                onClick={() => { exportCancelRef.current = true; }}
+                className="px-4 py-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 text-xs font-bold"
+              >
+                생성 중단
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
