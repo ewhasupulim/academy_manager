@@ -1188,11 +1188,37 @@ export default function ExamManagementPage({
   }, [enrichedScores, courseFilter, teacherFilter, gradeFilter, retakeOnlyFilter, retakePairing, searchQuery]);
 
   const summaryStats = useMemo(() => {
-    const n = enrichedScores.length;
-    const avg = n > 0 ? Number((enrichedScores.reduce((s, x) => s + x.analysis.score, 0) / n).toFixed(1)) : 0;
+    const uniqueMap = new Map();
+    const courseUniqueSets = {};
+    let retakeRecordCount = 0;
+
+    enrichedScores.forEach(rec => {
+      if (rec.isRetake) retakeRecordCount += 1;
+      const uKey = `${rec.course || ''}__${rec.baseName || rec.studentName || rec.id}`;
+      if (!courseUniqueSets[rec.course]) courseUniqueSets[rec.course] = new Set();
+      courseUniqueSets[rec.course].add(uKey);
+      const existing = uniqueMap.get(uKey);
+      // Prefer original (1st-attempt) record as the primary entry for fair headcount/average; fallback to retake if only retake exists
+      if (!existing || (existing.isRetake && !rec.isRetake)) {
+        uniqueMap.set(uKey, rec);
+      }
+    });
+
+    const uniqueList = Array.from(uniqueMap.values());
+    const uniqueCount = uniqueList.length;
+    const totalRecords = enrichedScores.length;
+    const avg = uniqueCount > 0
+      ? Number((uniqueList.reduce((s, x) => s + x.analysis.score, 0) / uniqueCount).toFixed(1))
+      : 0;
     const counts = { S등급: 0, A등급: 0, B등급: 0, C등급: 0 };
-    enrichedScores.forEach(x => { counts[x.analysis.gradeInfo.code] = (counts[x.analysis.gradeInfo.code] || 0) + 1; });
-    return { n, avg, counts };
+    uniqueList.forEach(x => {
+      counts[x.analysis.gradeInfo.code] = (counts[x.analysis.gradeInfo.code] || 0) + 1;
+    });
+    const courseUniqueCounts = {};
+    Object.keys(courseUniqueSets).forEach(k => {
+      courseUniqueCounts[k] = courseUniqueSets[k].size;
+    });
+    return { n: uniqueCount, totalRecords, retakeRecordCount, avg, counts, courseUniqueCounts };
   }, [enrichedScores]);
 
   const importExcelArrayBuffer = async (buf, extraExamMeta = null) => {
@@ -1724,7 +1750,7 @@ export default function ExamManagementPage({
               disabled={filteredScores.length === 0}
               className="px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs"
             >
-              <Printer className="w-4 h-4" />표시 학생 일괄 보고서 PDF ({filteredScores.length}명)
+              <Printer className="w-4 h-4" />표시 목록 일괄 보고서 PDF ({filteredScores.length}건)
             </button>
           </div>
         </div>
@@ -1778,6 +1804,11 @@ export default function ExamManagementPage({
         <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs">
           <div className="text-[11px] font-bold text-slate-500">응시 인원</div>
           <div className="text-xl font-black text-slate-900 mt-0.5">{summaryStats.n}명</div>
+          {summaryStats.retakeRecordCount > 0 && (
+            <div className="text-[10px] font-semibold text-violet-600 mt-0.5">
+              재시험 {summaryStats.retakeRecordCount}건 별도 (총 {summaryStats.totalRecords}건)
+            </div>
+          )}
         </div>
         <div className="bg-white rounded-2xl border border-blue-200 p-3 shadow-2xs">
           <div className="text-[11px] font-bold text-blue-700">전체 평균</div>
@@ -1810,10 +1841,10 @@ export default function ExamManagementPage({
             onClick={() => setCourseFilter('전체')}
             className={`px-2.5 py-1 rounded-full text-xs font-bold ${courseFilter === '전체' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
           >
-            전체 ({enrichedScores.length})
+            전체 ({summaryStats.n}명)
           </button>
           {COURSE_LIST.map(crs => {
-            const cnt = enrichedScores.filter(s => s.course === crs).length;
+            const cnt = summaryStats.courseUniqueCounts[crs] || 0;
             const avg = courseAvgMap[crs];
             return (
               <button
