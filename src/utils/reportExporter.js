@@ -54,7 +54,7 @@ const createIsolatedRenderFrame = async (coreStyles) => {
     <link href="https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@400;700;800&display=swap" rel="stylesheet" />
     <style>
       html, body {
-        margin: 0; padding: 0; background: #F4F8FB; color: #1E293B;
+        margin: 0; padding: 0; background: #F4F8FB; color: #000000;
         width: ${A4_PX_W}px;
       }
       ${coreStyles}

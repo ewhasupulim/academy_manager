@@ -578,7 +578,7 @@ export const REPORT_CORE_STYLES = `
     height: 1123px;
     min-height: 1123px;
     background: ${BG_CANVAS};
-    color: #1E293B;
+    color: #000000;
     font-family: 'KoPubWorldDotum', 'KoPubWorld 돋움체', 'Nanum Gothic', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
@@ -632,9 +632,9 @@ export const REPORT_CORE_STYLES = `
   }
   .rc-info-items { display: flex; align-items: center; gap: 18px; }
   .rc-info-item { display: flex; align-items: center; gap: 6px; }
-  .rc-info-k { color: #8395A7; font-weight: 500; font-size: 8pt; }
-  .rc-info-v { color: #1E293B; font-weight: 800; }
-  .rc-info-date { font-size: 8pt; color: #52657A; font-weight: 600; }
+  .rc-info-k { color: #000000; font-weight: 500; font-size: 8pt; }
+  .rc-info-v { color: #000000; font-weight: 800; }
+  .rc-info-date { font-size: 8pt; color: #000000; font-weight: 600; }
 
   /* Body */
   .rc-body {
@@ -672,14 +672,14 @@ export const REPORT_CORE_STYLES = `
     text-align: center; line-height: 1.1;
   }
   .rc-donut-val {
-    font-size: 13pt; font-weight: 800; color: #1B2A3A; letter-spacing: -0.4px;
+    font-size: 13pt; font-weight: 800; color: #000000; letter-spacing: -0.4px;
   }
   .rc-donut-val span { font-size: 7.5pt; font-weight: 700; margin-left: 1px; }
-  .rc-donut-sub { font-size: 6.8pt; font-weight: 600; color: #7C8EA3; margin-top: 2px; }
+  .rc-donut-sub { font-size: 6.8pt; font-weight: 600; color: #000000; margin-top: 2px; }
 
-  .rc-kpi-lbl { font-size: 7.8pt; color: #64748B; font-weight: 600; margin-bottom: 3px; line-height: 1.2; }
-  .rc-kpi-main { font-size: 10.2pt; font-weight: 800; color: #0F172A; letter-spacing: -0.4px; margin-bottom: 3px; white-space: nowrap; line-height: 1.2; }
-  .rc-kpi-sub { font-size: 7.8pt; color: #475569; font-weight: 600; margin-bottom: 7px; line-height: 1.2; white-space: nowrap; }
+  .rc-kpi-lbl { font-size: 7.8pt; color: #000000; font-weight: 600; margin-bottom: 3px; line-height: 1.2; }
+  .rc-kpi-main { font-size: 10.2pt; font-weight: 800; color: #000000; letter-spacing: -0.4px; margin-bottom: 3px; white-space: nowrap; line-height: 1.2; }
+  .rc-kpi-sub { font-size: 7.8pt; color: #000000; font-weight: 600; margin-bottom: 7px; line-height: 1.2; white-space: nowrap; }
   .rc-kpi-chip {
     display: inline-flex; align-items: center; justify-content: center; white-space: nowrap;
     background: ${CERULEAN_SOFT_BG}; color: ${CERULEAN_DARK};
@@ -707,10 +707,10 @@ export const REPORT_CORE_STYLES = `
   .rc-g-cell {
     display: flex; justify-content: space-between; align-items: center;
     padding: 4px 7px; border-radius: 6px;
-    background: #F4F7FA; color: #64748B;
+    background: #F4F7FA; color: #000000;
     font-size: 7.2pt; font-weight: 600; line-height: 1.15;
   }
-  .rc-g-cell b { font-weight: 800; color: #334155; }
+  .rc-g-cell b { font-weight: 800; color: #000000; }
   .rc-g-cell.active { background: ${CERULEAN}; color: #ffffff; font-weight: 700; }
   .rc-g-cell.active b { color: #ffffff; }
 
@@ -718,17 +718,17 @@ export const REPORT_CORE_STYLES = `
   .rc-q-big {
     display: flex; align-items: baseline; gap: 4px; margin: 2px 0 5px 0;
   }
-  .rc-q-num { font-size: 19.5pt; font-weight: 900; color: #0F172A; line-height: 1.05; letter-spacing: -0.6px; }
-  .rc-q-den { font-size: 9.2pt; font-weight: 700; color: #64748B; }
-  .rc-q-meta { font-size: 7.4pt; color: #475569; font-weight: 600; margin-bottom: 9px; letter-spacing: -0.3px; white-space: nowrap; line-height: 1.2; }
+  .rc-q-num { font-size: 19.5pt; font-weight: 900; color: #000000; line-height: 1.05; letter-spacing: -0.6px; }
+  .rc-q-den { font-size: 9.2pt; font-weight: 700; color: #000000; }
+  .rc-q-meta { font-size: 7.4pt; color: #000000; font-weight: 600; margin-bottom: 9px; letter-spacing: -0.3px; white-space: nowrap; line-height: 1.2; }
   .rc-q-meta strong.up { color: ${CERULEAN_DARK}; }
   .rc-q-meta strong.warn { color: ${RED_TEXT}; }
   .rc-q-box {
     background: #F4F8FB; border: 1px solid #E1ECF4; border-radius: 8px;
-    padding: 6.5px 9px; font-size: 7.4pt; color: #475569; font-weight: 600; line-height: 1.2;
+    padding: 6.5px 9px; font-size: 7.4pt; color: #000000; font-weight: 600; line-height: 1.2;
     display: flex; justify-content: space-between; align-items: center; gap: 6px;
   }
-  .rc-q-box b { color: #0F172A; font-weight: 800; white-space: nowrap; }
+  .rc-q-box b { color: #000000; font-weight: 800; white-space: nowrap; }
 
   /* Numbered Section Title */
   .rc-sec-num {
@@ -745,11 +745,11 @@ export const REPORT_CORE_STYLES = `
     display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px;
   }
   .rc-sec-title-wrap { display: flex; align-items: baseline; gap: 6px; }
-  .rc-sec-title { font-size: 10.1pt; font-weight: 800; color: #0F172A; letter-spacing: -0.3px; line-height: 1.2; }
-  .rc-sec-sub { font-size: 7.3pt; color: #7C8EA3; font-weight: 500; margin-top: 2px; padding-left: 22px; line-height: 1.2; }
+  .rc-sec-title { font-size: 10.1pt; font-weight: 800; color: #000000; letter-spacing: -0.3px; line-height: 1.2; }
+  .rc-sec-sub { font-size: 7.3pt; color: #000000; font-weight: 500; margin-top: 2px; padding-left: 22px; line-height: 1.2; }
 
   .rc-legend {
-    display: flex; align-items: center; gap: 8px; font-size: 7.3pt; color: #52657A; font-weight: 600; padding-top: 2px;
+    display: flex; align-items: center; gap: 8px; font-size: 7.3pt; color: #000000; font-weight: 600; padding-top: 2px;
   }
   .rc-lg-item { display: inline-flex; align-items: center; gap: 4px; }
   .rc-lg-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
@@ -760,7 +760,7 @@ export const REPORT_CORE_STYLES = `
   }
   .rc-chart-y {
     width: 22px; display: flex; flex-direction: column; justify-content: space-between;
-    text-align: right; font-size: 7.2pt; font-weight: 600; color: #94A3B8; line-height: 1;
+    text-align: right; font-size: 7.2pt; font-weight: 600; color: #000000; line-height: 1;
     flex-shrink: 0;
   }
   .rc-chart-plot {
@@ -797,7 +797,7 @@ export const REPORT_CORE_STYLES = `
     display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
   }
   .rc-bar-num-1 {
-    font-size: 6.8pt; font-weight: 700; color: #6F9BB7; line-height: 1; margin-bottom: 3px;
+    font-size: 6.8pt; font-weight: 700; color: #000000; line-height: 1; margin-bottom: 3px;
   }
   .rc-bar-num-2 {
     font-size: 7.2pt; font-weight: 800; color: ${CERULEAN_DARK}; line-height: 1; margin-bottom: 3px;
@@ -806,10 +806,10 @@ export const REPORT_CORE_STYLES = `
     border-radius: 3.5px 3.5px 1px 1px;
   }
   .rc-bar-x-no {
-    margin-top: 6px; font-size: 7.6pt; font-weight: 800; color: #1E293B; line-height: 1.15;
+    margin-top: 6px; font-size: 7.6pt; font-weight: 800; color: #000000; line-height: 1.15;
   }
   .rc-bar-x-name {
-    margin-top: 1px; font-size: 6.5pt; font-weight: 500; color: #7C8EA3; line-height: 1.15; white-space: nowrap;
+    margin-top: 1px; font-size: 6.5pt; font-weight: 500; color: #000000; line-height: 1.15; white-space: nowrap;
   }
 
   /* 3-Tier Difficulty Bars */
@@ -817,10 +817,10 @@ export const REPORT_CORE_STYLES = `
   .rc-diff-row-top {
     display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4.5px;
   }
-  .rc-diff-name { font-size: 8.5pt; font-weight: 800; color: #1E293B; }
-  .rc-diff-share { font-size: 7.3pt; font-weight: 500; color: #7C8EA3; margin-left: 4px; }
+  .rc-diff-name { font-size: 8.5pt; font-weight: 800; color: #000000; }
+  .rc-diff-share { font-size: 7.3pt; font-weight: 500; color: #000000; margin-left: 4px; }
   .rc-diff-val { font-size: 8.7pt; font-weight: 800; }
-  .rc-diff-delta { font-size: 7.2pt; font-weight: 700; color: #64748B; margin-left: 4px; }
+  .rc-diff-delta { font-size: 7.2pt; font-weight: 700; color: #000000; margin-left: 4px; }
   .rc-bar-track {
     width: 100%; height: 10px; background: #EDF2F7; border-radius: 999px; overflow: hidden;
   }
@@ -828,7 +828,7 @@ export const REPORT_CORE_STYLES = `
   .rc-diff-insight {
     margin-top: 12px;
     background: ${CERULEAN_SOFT_BG}; border: 1px solid ${CERULEAN_SOFT_BORDER}; border-radius: 9px;
-    padding: 8px 11px; font-size: 7.5pt; line-height: 1.5; color: #2C4663; word-break: keep-all;
+    padding: 8px 11px; font-size: 7.5pt; font-weight: 500; line-height: 1.5; color: #000000; word-break: keep-all;
   }
 
   /* Row 3: Strength & Focus Cards */
@@ -839,7 +839,7 @@ export const REPORT_CORE_STYLES = `
   .rc-insight-card.good { background: ${CERULEAN_SOFT_BG}; border: 1px solid ${CERULEAN_SOFT_BORDER}; }
   .rc-insight-card.warn { background: ${RED_BG}; border: 1px solid ${RED_BORDER}; }
   .rc-ins-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 7px; }
-  .rc-ins-title { font-size: 9.7pt; font-weight: 800; letter-spacing: -0.2px; color: #0F172A; line-height: 1.2; }
+  .rc-ins-title { font-size: 9.7pt; font-weight: 800; letter-spacing: -0.2px; color: #000000; line-height: 1.2; }
   .rc-pill-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
   .rc-unit-pill {
     display: inline-flex; align-items: center; justify-content: center;
@@ -849,7 +849,7 @@ export const REPORT_CORE_STYLES = `
   .rc-unit-pill.good { border: 1px solid #B5DDF5; color: ${CERULEAN_DARK}; }
   .rc-unit-pill.warn { border: 1px solid #F3B9BF; color: ${RED_TEXT}; }
   .rc-ins-body {
-    font-size: 7.9pt; line-height: 1.54; color: #334155; word-break: keep-all;
+    font-size: 7.9pt; font-weight: 500; line-height: 1.54; color: #000000; word-break: keep-all;
   }
 
   /* Row 4: Comprehensive Comment & Plan */
@@ -871,14 +871,14 @@ export const REPORT_CORE_STYLES = `
   }
   .rc-comment-body {
     display: flex; flex-direction: column; gap: 9px;
-    font-size: 8.3pt; line-height: 1.64; color: #334155; word-break: keep-all;
+    font-size: 8.3pt; font-weight: 500; line-height: 1.64; color: #000000; word-break: keep-all;
   }
-  .rc-comment-body p { margin: 0; white-space: pre-wrap; }
+  .rc-comment-body p { margin: 0; white-space: pre-wrap; color: #000000; }
   .rc-cheer-inline {
     margin-top: 2px;
     background: ${CERULEAN_SOFT_BG}; border-left: 3px solid ${CERULEAN};
     border-radius: 6px; padding: 7px 11px;
-    font-size: 8pt; line-height: 1.5; color: #1E3A5F;
+    font-size: 8pt; font-weight: 500; line-height: 1.5; color: #000000;
     display: flex; flex-direction: column; gap: 2px;
   }
   .rc-cheer-inline strong { font-size: 7.5pt; color: ${CERULEAN_DARK}; font-weight: 800; }
@@ -902,7 +902,7 @@ export const REPORT_CORE_STYLES = `
 export const REPORT_PRINT_PAGE_STYLES = `
   @page { size: A4 portrait; margin: 0; }
   html, body {
-    margin: 0; padding: 0; background: ${BG_CANVAS}; color: #1E293B;
+    margin: 0; padding: 0; background: ${BG_CANVAS}; color: #000000;
     font-family: 'KoPubWorldDotum', 'KoPubWorld 돋움체', 'Nanum Gothic', 'Malgun Gothic', sans-serif;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
