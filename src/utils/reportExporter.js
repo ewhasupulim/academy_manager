@@ -50,97 +50,50 @@ const createIsolatedRenderFrame = async (coreStyles) => {
   doc.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&family=Noto+Serif+KR:wght@400;600;700;900&display=swap" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/font-kopubworld@1.0.3/dotum.min.css" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@400;700;800&display=swap" rel="stylesheet" />
     <style>
       html, body {
-        margin: 0; padding: 0; background: #ffffff; color: #0f172a;
+        margin: 0; padding: 0; background: #F4F8FB; color: #1E293B;
         width: ${A4_PX_W}px;
       }
       ${coreStyles}
-      .report-page {
+      .report-page.rc-page {
         width: ${A4_PX_W}px;
+        height: ${A4_PX_H}px;
         min-height: ${A4_PX_H}px;
-        padding: 49px 53px 45px 53px;
-        background: #ffffff;
+        padding: 0;
+        background: #F4F8FB;
         display: flex;
         flex-direction: column;
         position: relative;
       }
-      /* html2canvas CJK webfont baseline optical centering */
-      .rp-cmp-badge,
-      .rp-cmp-pill,
-      .rp-level-pill {
-        padding-top: 0 !important;
-        padding-bottom: 6px !important;
-        line-height: 1 !important;
-      }
-      .rp-unit-table th {
-        padding-top: 4px !important;
-        padding-bottom: 10px !important;
-      }
-      .rp-unit-table td {
-        padding-top: 4px !important;
-        padding-bottom: 9px !important;
-      }
-      .rp-unit-table td.bar-cell {
-        padding-top: 5px !important;
+      /* html2canvas CJK webfont baseline optical centering for .rc-* */
+      .rc-hero-pill,
+      .rc-kpi-chip,
+      .rc-unit-pill,
+      .rc-comment-tag {
+        padding-top: 1px !important;
         padding-bottom: 5px !important;
+        line-height: 1.1 !important;
       }
-      .rp-cmp-wrong-box {
-        padding-top: 5px !important;
-        padding-bottom: 11px !important;
+      .rc-g-cell {
+        padding-top: 2px !important;
+        padding-bottom: 6px !important;
       }
-      .rp-retake-notice {
-        padding-top: 6px !important;
-        padding-bottom: 10px !important;
+      .rc-q-box {
+        padding-top: 4.5px !important;
+        padding-bottom: 8.5px !important;
       }
-      .rp-comment-box {
-        padding-top: 8px !important;
-        padding-bottom: 12px !important;
+      .rc-grade-badge {
+        padding-bottom: 4px !important;
       }
-      .rp-plan-box, .rp-cheer-box {
-        padding-top: 12px !important;
-        padding-bottom: 17px !important;
+      .rc-donut-center {
+        padding-bottom: 4px !important;
       }
-      .rp-cmp-card {
-        padding-top: 7px !important;
-        padding-bottom: 13px !important;
-      }
-      .rp-diff-card {
-        padding-top: 7px !important;
-        padding-bottom: 12px !important;
-      }
-      .rp-score-ring {
+      .rc-avg-badge {
         padding-top: 0 !important;
-        padding-bottom: 7px !important;
-      }
-      .rp-grade-bar-head {
-        padding-top: 4px !important;
-        padding-bottom: 10px !important;
-      }
-      .rp-grade-bar-cell {
-        padding-top: 4px !important;
-        padding-bottom: 9px !important;
-      }
-      .rp-dual-tag {
-        position: relative;
-        top: -2px;
-      }
-      .rp-legend .rp-sq {
-        position: relative;
-        top: 2px;
-      }
-      .rp-title-sep {
-        position: relative;
-        top: 2px;
-      }
-      .rp-title-sub {
-        position: relative;
-        top: 1px;
-      }
-      .rp-cmp-badge {
-        position: relative;
-        top: 1px;
+        padding-bottom: 3.5px !important;
       }
     </style>
   </head><body><div id="render-root"></div></body></html>`);
@@ -185,7 +138,7 @@ const capturePagesAsJpeg = async (frameCtx, html) => {
       scale: 2,
       useCORS: true,
       allowTaint: false,
-      backgroundColor: '#ffffff',
+      backgroundColor: '#F4F8FB',
       width: A4_PX_W,
       height: h,
       windowWidth: A4_PX_W,
@@ -242,7 +195,8 @@ export async function exportSingleReportFile({ html, fileBaseName, format, coreS
     if (format === 'jpg') {
       for (let i = 0; i < pages.length; i++) {
         const blob = dataUrlToBlob(pages[i].dataUrl);
-        triggerBlobDownload(blob, `${safeBase}_${i + 1}p.jpg`);
+        const fname = pages.length === 1 ? `${safeBase}.jpg` : `${safeBase}_${i + 1}p.jpg`;
+        triggerBlobDownload(blob, fname);
         if (i + 1 < pages.length) {
           await new Promise(r => setTimeout(r, 260));
         }
@@ -299,7 +253,8 @@ export async function exportBatchReportsZip({
       if (format === 'jpg') {
         pages.forEach((p, pIdx) => {
           const b64 = p.dataUrl.split(',')[1];
-          zip.file(`${uniqueBase}_${pIdx + 1}p.jpg`, b64, { base64: true });
+          const fname = pages.length === 1 ? `${uniqueBase}.jpg` : `${uniqueBase}_${pIdx + 1}p.jpg`;
+          zip.file(fname, b64, { base64: true });
         });
       } else {
         const pdfBlob = buildPdfBlob(pages);

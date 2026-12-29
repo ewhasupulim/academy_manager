@@ -10,6 +10,12 @@ import {
 } from 'lucide-react';
 import { DEFAULT_EXAM_BLUEPRINTS } from '../data/examBlueprints';
 import { exportSingleReportFile, exportBatchReportsZip } from '../utils/reportExporter';
+import {
+  buildReportPageHtml,
+  buildCompareReportPageHtml,
+  REPORT_CORE_STYLES,
+  REPORT_PRINT_PAGE_STYLES
+} from '../utils/examReportTemplate';
 
 export const EXAMS_COLLECTION = 'academy_exams_v1';
 export const EXAM_SCORES_COLLECTION = 'academy_exam_scores_v1';
@@ -27,8 +33,9 @@ const DEFAULT_EXAM_META = {
   durationMin: 80,
   totalQuestions: 60,
   diffRatioLabel: '30:55:15',
-  academyTitle: '이화수풀림수학',
-  academyFullName: '이화수풀림수학학원',
+  academyTitle: '이화수풀림수학보습학원',
+  academyFullName: '이화수풀림수학보습학원',
+  academyAddress: '경기도 부천시 범박동 현대리치모아 6층 612호',
   blueprints: DEFAULT_EXAM_BLUEPRINTS
 };
 
@@ -126,11 +133,38 @@ const formatCompactQuestionNumbers = (nums) => {
   return [...nums].sort((a, b) => a - b).join(', ');
 };
 
+const formatExamDateDot = (dateStr) => {
+  if (!dateStr) return '-';
+  const clean = String(dateStr).trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+  return clean.replace(/-/g, '.');
+};
+
+const UNIT_SHORT_MAP = {
+  '세 자리 수·묶음·짝홀': '세 자리 수',
+  '덧셈과 뺄셈(1)': '덧뺄셈(1)',
+  '여러 가지 모양·시각': '모양·시각',
+  '덧셈과 뺄셈(2)·100수': '덧뺄셈(2)',
+  '자료와 그림그래프': '그림그래프',
+  '분수의 덧셈과 뺄셈': '분수 덧뺄셈',
+  '소수의 덧셈과 뺄셈': '소수 덧뺄셈',
+  '수의 범위와 어림하기': '수의 범위',
+  '비례식과 비례배분': '비례식·배분',
+  '원의 둘레와 넓이': '원의 넓이',
+  '원기둥, 원뿔, 구': '원기둥·원뿔'
+};
+
+const shortenUnitName = (name) => {
+  const s = String(name || '').trim();
+  if (UNIT_SHORT_MAP[s]) return UNIT_SHORT_MAP[s];
+  return s.length > 6 ? s.slice(0, 6) : s;
+};
+
 const getGradeInfo = (score) => {
-  if (score >= 90) return { code: 'S등급', sub: '최우수 구간', nextTarget: 'S등급 유지(95점 이상)', color: '#2563eb', ring: '#3b82f6', bg: '#eff6ff', rowBg: '#eff6ff', border: '#bfdbfe' };
-  if (score >= 75) return { code: 'A등급', sub: '우수 구간', nextTarget: 'S등급(90점 이상)', color: '#2563eb', ring: '#3b82f6', bg: '#eff6ff', rowBg: '#eff6ff', border: '#bfdbfe' };
-  if (score >= 60) return { code: 'B등급', sub: '보통 구간', nextTarget: 'A등급(75점 이상)', color: '#d98a16', ring: '#e89c1e', bg: '#fef9e7', rowBg: '#fef9e7', border: '#f5d796' };
-  return { code: 'C등급', sub: '기초 보완', nextTarget: 'B등급(60점 이상)', color: '#d98a16', ring: '#e89c1e', bg: '#fef9e7', rowBg: '#fdf2f4', border: '#f3c2cb' };
+  if (score >= 90) return { letter: 'S', code: 'S등급', shortLabel: '최우수 성취', sub: '최우수 구간', nextTarget: 'S등급 유지(95점 이상)', color: '#0077B6', ring: '#0095D9', bg: '#EFF8FE', rowBg: '#EFF8FE', border: '#C7E6F8' };
+  if (score >= 75) return { letter: 'A', code: 'A등급', shortLabel: '우수 성취', sub: '우수 구간', nextTarget: 'S등급(90점 이상)', color: '#0077B6', ring: '#0095D9', bg: '#EFF8FE', rowBg: '#EFF8FE', border: '#C7E6F8' };
+  if (score >= 60) return { letter: 'B', code: 'B등급', shortLabel: '보통 성취', sub: '보통 구간', nextTarget: 'A등급(75점 이상)', color: '#D9820B', ring: '#F09A1F', bg: '#FFF8EC', rowBg: '#FFF8EC', border: '#F6DFB0' };
+  return { letter: 'C', code: 'C등급', shortLabel: '기초 보완', sub: '기초 보완', nextTarget: 'B등급(60점 이상)', color: '#CF3A45', ring: '#E14954', bg: '#FFF4F5', rowBg: '#FFF4F5', border: '#F8CDD1' };
 };
 
 const getUnitLevelInfo = (pct) => {
@@ -246,70 +280,65 @@ const analyzeStudentExam = (record, blueprints, courseAvgMap) => {
 
 const generateDefaultComments = (record, analysis, examMeta) => {
   const name = (record.studentName || '학생').replace(/\(.*?\)/g, '').trim();
-  const voc = getFirstNameVocative(name);
-  const { correctCount, totalQ, score, gradeInfo, units, weakestUnit, secondWeakUnit, strongestUnits, weakestDiff, wrongArr } = analysis;
+  const { correctCount, wrongCount, totalQ, score, gradeInfo, units, diffs, weakestUnit, secondWeakUnit, strongestUnits, weakestDiff, courseAvg, diffFromAvg } = analysis;
 
-  const topTwo = strongestUnits.slice(0, 2);
-  const topHighlight = topTwo.length >= 2
-    ? `특히 ${topTwo[0].unitNo}(${topTwo[0].unitName}, ${topTwo[0].pct}%)과 ${topTwo[1].unitNo}(${topTwo[1].unitName}, ${topTwo[1].pct}%)에서 뛰어난 정답률을 보여준 점이 매우 인상적이며`
-    : topTwo.length === 1
-    ? `특히 ${topTwo[0].unitNo}(${topTwo[0].unitName}, ${topTwo[0].pct}%)에서 탄탄한 이해도를 보여준 점이 매우 인상적이며`
-    : `끝까지 문제를 포기하지 않고 풀어낸 태도가 돋보이며`;
+  const avgPhrase = diffFromAvg >= 0
+    ? `${record.course || ''} 학년 평균(${courseAvg}점)을 +${diffFromAvg}점 웃도는 안정적인 실력을 보여주었습니다.`
+    : `${record.course || ''} 학년 평균(${courseAvg}점) 대비 ${diffFromAvg}점으로, 핵심 취약 단원만 정리하면 빠르게 평균 이상으로 도약할 수 있습니다.`;
 
-  const overallComment = `이번 ${examMeta.title}는 학생들의 정확한 수준 파악과 변별력 확보를 위해 심화 문제(15%)까지 포함되어, 체감 난이도가 매우 높고 어렵게 느껴졌을 시험입니다. 그럼에도 ${name} 학생은 ${correctCount}/${totalQ}문항(${score}점, ${gradeInfo.code})을 기록하며 끝까지 집중력을 유지했습니다. ${topHighlight}, ${weakestUnit.unitNo}(${weakestUnit.unitName}) 핵심 유형만 차분히 다듬으면 ${gradeInfo.nextTarget} 진입이 충분히 가능합니다.`;
+  const basicD = diffs.find(d => d.diff === '기본') || { pct: 0 };
+  const midD = diffs.find(d => d.diff === '실력') || { pct: 0 };
+  const highD = diffs.find(d => d.diff === '심화') || { pct: 0 };
 
-  const strongListTxt = strongestUnits.slice(0, 3).map(u => `${u.unitNo}(${u.pct}%)`).join(', ');
-  const weakUnits = units.filter(u => u.pct < 40);
-  const cautionUnits = units.filter(u => u.pct >= 40 && u.pct < 70);
+  const diffInsight = basicD.pct >= 80 && midD.pct >= 70
+    ? `기본(${basicD.pct.toFixed(1)}%)·실력(${midD.pct.toFixed(1)}%) 구간이 탄탄하게 자리 잡았으며, 심화(${highD.pct.toFixed(1)}%) 문항 연습을 더해 상위권 도약을 준비할 단계입니다.`
+    : basicD.pct >= 75
+    ? `기본(${basicD.pct.toFixed(1)}%) 개념 기반이 안정적이며, 실력(${midD.pct.toFixed(1)}%) 유형의 조건 정리 연습을 강화하면 점수가 빠르게 올라갑니다.`
+    : `기본(${basicD.pct.toFixed(1)}%)·실력(${midD.pct.toFixed(1)}%) 핵심 개념을 차근차근 복습하며 풀이 정확도를 먼저 높이는 것이 가장 효과적입니다.`;
 
-  let unitComment = '';
-  if (strongListTxt) {
-    unitComment += `${strongListTxt}에서는 기본 개념과 대표 유형 해결력이 매우 안정적으로 나타났습니다. `;
-  }
-  if (weakUnits.length > 0) {
-    const wTxt = weakUnits.slice(0, 2).map(u => `${u.unitNo} ${u.unitName}(${u.correct}/${u.total}, ${u.pct}%)`).join('과 ');
-    unitComment += `반면 ${wTxt}에서는 문제의 조건을 정확히 분석하고 단계별로 확인하는 과정이 부족해 오답이 집중되었습니다. `;
-  } else if (secondWeakUnit && weakestUnit.pct < 80) {
-    unitComment += `반면 ${weakestUnit.unitNo} ${weakestUnit.unitName}(${weakestUnit.correct}/${weakestUnit.total}, ${weakestUnit.pct}%)에서 일부 조건 해석 실수가 확인되었습니다. `;
-  } else {
-    unitComment += `전 단원에 걸쳐 큰 약점 없이 고르게 높은 성취도를 유지하고 있습니다. `;
-  }
-  if (cautionUnits.length > 0) {
-    const c = cautionUnits[0];
-    unitComment += `${c.unitNo} ${c.unitName}(${c.pct}%) 역시 핵심 조건 체크를 병행하면 안정권으로 올라설 수 있습니다.`;
-  }
+  const strongPool = strongestUnits.length > 0
+    ? strongestUnits.slice(0, 3)
+    : [...units].sort((a, b) => b.pct - a.pct).slice(0, 2);
+  const strongNames = strongPool.map(u => u.unitName).slice(0, 2).join('·');
+  const strongUnitText = strongPool[0] && strongPool[0].pct >= 70
+    ? `${strongNames} 영역의 핵심 개념과 기본 연산을 정확히 이해하고 적용하는 힘이 안정적으로 형성되어 있습니다.`
+    : `끝까지 문제를 포기하지 않고 풀어낸 집중력이 돋보이며, ${strongNames} 영역부터 자신감을 키우며 확장할 수 있습니다.`;
 
-  const weakLabel = weakUnits.length >= 2
-    ? `${weakUnits[0].unitNo} ${weakUnits[0].unitName}과 ${weakUnits[1].unitNo} ${weakUnits[1].unitName}`
-    : `${weakestUnit.unitNo} ${weakestUnit.unitName}`;
+  const weakPool = units.filter(u => u.pct < 70).sort((a, b) => a.pct - b.pct);
+  const weakTargets = weakPool.length > 0 ? weakPool.slice(0, 2) : [weakestUnit];
+  const weakNames = weakTargets.map(u => `${u.unitNo} ${u.unitName}`).join('과 ');
+  const weakUnitText = weakPool.length > 0
+    ? `${weakNames}에서 문제의 세부 조건을 끝까지 연결해 푸는 응용·복합 유형의 집중 보완이 필요합니다.`
+    : `전 단원이 고르게 우수하며, ${weakestUnit.unitNo} ${weakestUnit.unitName}(${weakestUnit.pct}%)의 고난도 변형 문항만 다듬으면 만점에 가까워집니다.`;
 
-  const compactWrongs = formatCompactQuestionNumbers(wrongArr);
-  const planIntro = `${name} 학생은 기본 개념과 대표 유형에서 좋은 감각을 보여주고 있으므로, 부담을 덜고 '${weakestUnit.unitName} 핵심 원리를 단계별로 확인하는 경험'을 쌓는 것이 가장 중요합니다.`;
-  const planBullet1Title = `${weakestUnit.unitName}${secondWeakUnit && secondWeakUnit.pct < 50 ? `·${secondWeakUnit.unitName}` : ''} 핵심 개념 재정리`;
-  const planBullet1Body = `${weakLabel}의 핵심 개념과 문제 조건을 직접 정리·비교하며 오답(${compactWrongs}${wrongArr.length > 0 ? '번' : ''})을 꼼꼼히 복습하겠습니다.`;
-  const planBullet2Title = `응용 문항 조건 표시 습관`;
-  const planBullet2Body = `${weakestDiff.diff} 구간(${weakestDiff.pct}%) 문항에서 구하는 값과 주어진 조건에 밑줄을 그어 풀이 순서를 구조화하는 훈련을 진행하겠습니다.`;
-  const planBullet3Title = `${examMeta.nextTermTitle} 로드맵`;
-  const planBullet3Body = record.nextPlan?.trim()
+  const nextDirection = score >= 90
+    ? '정규진도 + 심화 확장'
+    : score >= 75
+    ? `정규진도 + ${shortenUnitName(weakestUnit.unitName)} 보완`
+    : score >= 60
+    ? `유형 복습 + ${shortenUnitName(weakestUnit.unitName)} 집중`
+    : '기초 개념 + 연산 정확도';
+
+  const overallComment = `이번 ${examMeta.title}는 정확한 수준 파악과 변별력 확보를 위해 심화 문제(15%)까지 포함되어 체감 난이도가 높게 출제되었습니다. ${name} 학생은 총 ${totalQ}문항 중 ${correctCount}문항을 해결하며 ${score.toFixed(1)}점(${gradeInfo.code})을 기록했고, ${avgPhrase}`;
+
+  const unitComment = wrongCount > 0
+    ? `오답 ${wrongCount}문항을 살펴보면 개념 전체의 부족보다는 ${weakNames}의 세부 조건을 놓치거나 풀이 마지막 단계에서 발생한 실수가 중심입니다. 앞으로 문제를 풀 때 구하는 값(합/차·단위·조건)에 밑줄을 긋고, 답안 작성 직전 1회 검산하는 습관을 꾸준히 훈련하겠습니다.`
+    : `전 문항을 실수 없이 완벽하게 해결하며 초등 교과 핵심 개념과 응용력이 매우 탄탄하게 완성되어 있음을 보여주었습니다.`;
+
+  const planBody = record.nextPlan?.trim()
     ? record.nextPlan.trim()
-    : `새 학기 정규 진도와 유형서를 병행하여 단원별 편차를 줄이고, ${gradeInfo.nextTarget}을 안정적으로 달성할 수 있도록 따뜻하고 세심하게 지도하겠습니다.`;
+    : `다가오는 ${examMeta.nextTermTitle} 정규 진도 과정에서는 핵심 개념과 유형서를 균형 있게 병행하면서 ${weakestUnit.unitNo}·${secondWeakUnit ? secondWeakUnit.unitNo : ''} 취약 유형의 유사 변형 문제를 함께 다질 예정입니다. 한 학기 동안 성실히 따라와 준 ${name} 학생을 칭찬하며, 다음 평가에서는 ${gradeInfo.nextTarget}에 안정적으로 도전할 수 있도록 세심하게 지도하겠습니다.`.replace('· 취약', ' 취약');
 
   const cheerComment = (record.teacherMemo || '').trim();
 
-  const focusAreaSub = weakestUnit.unitName ? weakestUnit.unitName.slice(0, 8) : '핵심 개념';
-
   return {
-    focusAreaTitle: `${weakestUnit.unitNo}·${weakestDiff.diff}`,
-    focusAreaSub,
+    nextDirection,
+    diffInsight,
+    strongUnitText,
+    weakUnitText,
     overallComment,
-    unitComment: unitComment.trim(),
-    planIntro,
-    planBullet1Title,
-    planBullet1Body,
-    planBullet2Title,
-    planBullet2Body,
-    planBullet3Title,
-    planBullet3Body,
+    unitComment,
+    planBody,
     cheerComment
   };
 };
@@ -374,63 +403,67 @@ const analyzeRetakeComparison = (origRec, origAnalysis, retakeRec, retakeAnalysi
 const generateDefaultCompareComments = (origRec, origAnalysis, retakeRec, retakeAnalysis, cmp, examMeta) => {
   const { baseName } = parseRetakeName(origRec.studentName || retakeRec.studentName);
   const name = baseName.replace(/\(.*?\)/g, '').trim() || '학생';
-  const voc = getFirstNameVocative(name);
-  const deltaTxt = cmp.scoreDelta > 0 ? `+${cmp.scoreDelta.toFixed(1)}점 상승` : cmp.scoreDelta < 0 ? `${cmp.scoreDelta.toFixed(1)}점 변화` : '동일 점수 유지';
-  const gradeFlow = origAnalysis.gradeInfo.code !== retakeAnalysis.gradeInfo.code
-    ? `${origAnalysis.gradeInfo.code} → ${retakeAnalysis.gradeInfo.code}`
-    : retakeAnalysis.gradeInfo.code;
+  const course = retakeRec.course || origRec.course || '';
+  const deltaTxt = cmp.scoreDelta > 0
+    ? `+${cmp.scoreDelta.toFixed(1)}점 크게 상승`
+    : cmp.scoreDelta < 0
+    ? `${cmp.scoreDelta.toFixed(1)}점 변화`
+    : '동일 점수를 유지';
+  const avgDiffStr = retakeAnalysis.diffFromAvg >= 0
+    ? `+${retakeAnalysis.diffFromAvg}점 웃도는 안정적인 실력을`
+    : `${retakeAnalysis.diffFromAvg}점으로 보완 포인트를 명확히 확인한 결과를`;
 
-  const retakeNotice = `본 재시험은 1차 평가에서 단순 연산 실수나 문제 조건을 놓쳐(예: 합을 구해야 하는데 차를 구하는 경우 등) 아쉽게 틀린 문항을 스스로 점검하고 바로잡을 기회를 주기 위해 진행되었습니다. 두 시험 결과를 함께 비교하여 학생의 실제 이해도와 보완이 필요한 핵심 영역을 정확히 안내드립니다.`;
+  const bD = cmp.diffDiffs.find(d => d.diff === '기본') || { retakePct: 0, origPct: 0, pctDelta: 0 };
+  const mD = cmp.diffDiffs.find(d => d.diff === '실력') || { retakePct: 0, origPct: 0, pctDelta: 0 };
+  const hD = cmp.diffDiffs.find(d => d.diff === '심화') || { retakePct: 0, origPct: 0, pctDelta: 0 };
+  const hDeltaTxt = hD.pctDelta > 0 ? `(+${hD.pctDelta.toFixed(1)}%p)` : hD.pctDelta < 0 ? `(${hD.pctDelta.toFixed(1)}%p)` : '';
+  const diffInsight = hD.pctDelta > 0
+    ? `기본(${bD.retakePct.toFixed(1)}%)·실력(${mD.retakePct.toFixed(1)}%) 구간이 안정적이며, 심화 문항도 1차 ${hD.origPct.toFixed(1)}% → ${hD.retakePct.toFixed(1)}%${hDeltaTxt}로 크게 성장했습니다.`
+    : `기본(${bD.retakePct.toFixed(1)}%)·실력(${mD.retakePct.toFixed(1)}%) 구간의 풀이 안정성이 높아졌으며, 심화(${hD.retakePct.toFixed(1)}%) 유형을 중심으로 보완해 나갈 예정입니다.`;
 
-  const overallComment = `${name} 학생은 1차 평가에서 ${origAnalysis.score.toFixed(1)}점(${origAnalysis.correctCount}/${origAnalysis.totalQ}, ${origAnalysis.gradeInfo.code})을 기록한 뒤, 재시험에서 ${retakeAnalysis.score.toFixed(1)}점(${retakeAnalysis.correctCount}/${retakeAnalysis.totalQ}, ${retakeAnalysis.gradeInfo.code})으로 ${deltaTxt}(${gradeFlow})했습니다. 특히 1차 오답 중 ${cmp.fixedNums.length}문항을 스스로 바로잡아 원래 알고 있던 개념을 실수 없이 풀어내는 힘을 확인했습니다.${retakeAnalysis.wrongArr.length > 0 ? ` 최종 오답 ${retakeAnalysis.wrongArr.length}문항(${retakeAnalysis.weakestUnit.unitNo} 중심)만 집중 보완하면 ${retakeAnalysis.gradeInfo.nextTarget}에 안정적으로 안착할 수 있습니다.` : ' 모든 취약 문항을 완벽하게 극복해 낸 점이 매우 훌륭합니다.'}`;
+  const jumped = [...cmp.unitDiffs].filter(u => u.pctDelta >= 15).sort((a, b) => b.pctDelta - a.pctDelta)[0];
+  const strongPool = cmp.unitDiffs.filter(u => u.retakePct >= 75).sort((a, b) => b.retakePct - a.retakePct).slice(0, 3);
+  const strongNames = (strongPool.length > 0 ? strongPool : [...cmp.unitDiffs].sort((a, b) => b.retakePct - a.retakePct).slice(0, 2))
+    .slice(0, 2).map(u => u.unitName).join('과 ');
+  const strongUnitText = jumped
+    ? `${strongNames}의 기본 개념을 정확히 이해하고 적용하며, ${jumped.unitNo} ${jumped.unitName}도 1차 ${jumped.origPct}% → 재시험 ${jumped.retakePct}%(+${jumped.pctDelta}%p)로 큰 폭의 향상을 보였습니다.`
+    : `${strongNames} 영역의 핵심 개념과 대표 유형 해결력이 안정적으로 자리 잡았으며, 재시험에서 1차 오답 중 ${cmp.fixedNums.length}문항을 스스로 해결했습니다.`;
 
-  const jumpedUnits = cmp.unitDiffs.filter(u => u.pctDelta >= 15).sort((a, b) => b.pctDelta - a.pctDelta);
-  const stillWeakUnits = cmp.unitDiffs.filter(u => u.retakePct < 70).sort((a, b) => a.retakePct - b.retakePct);
-  let unitComment = '';
-  if (jumpedUnits.length > 0) {
-    const jTxt = jumpedUnits.slice(0, 2).map(u => `${u.unitNo} ${u.unitName}(${u.origPct}%→${u.retakePct}%, +${u.pctDelta}%p)`).join('과 ');
-    unitComment += `${jTxt}에서 성취도가 크게 향상되었습니다. 이는 1차 시험 당시 개념 부족이 아니라 계산 실수나 조건 확인 미흡으로 감점되었던 문항들을 재시험에서 정확히 잡아낸 결과입니다. `;
-  } else {
-    unitComment += `전 단원에 걸쳐 1차 대비 풀이의 안정성이 한층 높아졌으며, 1차 오답 중 ${cmp.fixedNums.length}문항을 성공적으로 해결했습니다. `;
-  }
-  if (stillWeakUnits.length > 0) {
-    const wTxt = stillWeakUnits.slice(0, 2).map(u => `${u.unitNo} ${u.unitName}(재시험 ${u.retakePct}%)`).join(', ');
-    unitComment += `반면 ${wTxt}에서는 두 차례 모두 오답이 반복되어 해당 단원의 핵심 원리와 대표 유형을 다시 정리할 필요가 있습니다.`;
-  } else {
-    unitComment += `재시험 기준 전 단원이 70% 이상의 안정권에 도달하여 다음 학기 진도를 탄탄하게 이어갈 준비가 잘 되어 있습니다.`;
-  }
+  const stillWeak = cmp.unitDiffs.filter(u => u.retakePct < 70).sort((a, b) => a.retakePct - b.retakePct);
+  const weakTargets = stillWeak.length > 0 ? stillWeak.slice(0, 2) : [retakeAnalysis.weakestUnit];
+  const weakNames = weakTargets.map(u => `${u.unitNo} ${u.unitName}`).join('과 ');
+  const weakUnitText = stillWeak.length > 0
+    ? `${weakNames}에서 세부 조건을 복합적으로 연결해 푸는 응용·심화 유형의 집중 연습이 필요합니다.`
+    : `재시험 기준 전 단원이 70% 이상의 안정권에 도달했으며, ${retakeAnalysis.weakestUnit.unitNo} ${retakeAnalysis.weakestUnit.unitName} 고난도 유형만 다듬으면 더욱 탄탄해집니다.`;
 
-  const finalWrongArr = retakeAnalysis.wrongArr;
-  const finalWrongStr = formatCompactQuestionNumbers(finalWrongArr);
-  const planIntro = `1차와 재시험 비교를 통해 '${name} 학생이 실수만 줄여도 충분히 해결하는 영역'과 '개념 재정리가 꼭 필요한 영역'이 명확히 구분되었습니다. 다음 학기에는 아래 3단계 전략으로 지도하겠습니다.`;
-  const planBullet1Title = finalWrongArr.length > 0
-    ? `최종 오답(${finalWrongArr.length}문항) 집중 보완`
-    : `${retakeAnalysis.weakestUnit.unitName} 고난도 유형 강화`;
-  const planBullet1Body = finalWrongArr.length > 0
-    ? `최종 오답(${finalWrongStr}번, ${retakeAnalysis.weakestUnit.unitNo} ${retakeAnalysis.weakestUnit.unitName} 중심)을 유사 변형 문제와 함께 완전히 내 것으로 만들겠습니다.`
-    : `최종 오답이 없을 만큼 기초가 탄탄하므로 ${retakeAnalysis.weakestUnit.unitNo} ${retakeAnalysis.weakestUnit.unitName}의 응용·심화 문항으로 사고력을 확장하겠습니다.`;
-  const planBullet2Title = `단순 연산·문제 조건 실수 제로 루틴`;
-  const planBullet2Body = `재시험에서 바로잡은 ${cmp.fixedNums.length}문항처럼 아까운 실수를 줄이기 위해, 문제에서 '구하는 값(합/차·단위·조건)'에 동그라미 표시 후 답안 작성 직전 1회 검산하는 습관을 체화하겠습니다.`;
-  const planBullet3Title = `${examMeta.nextTermTitle} 학습 로드맵`;
-  const planBullet3Body = (retakeRec.nextPlan || origRec.nextPlan || '').trim()
+  const nextDirection = retakeAnalysis.score >= 90
+    ? '정규진도 + 심화 확장'
+    : retakeAnalysis.score >= 75
+    ? `정규진도 + ${shortenUnitName(retakeAnalysis.weakestUnit.unitName)} 보완`
+    : `유형 복습 + ${shortenUnitName(retakeAnalysis.weakestUnit.unitName)} 집중`;
+
+  const overallComment = `본 재시험은 1차 평가에서 단순 연산 실수나 문제 조건을 놓쳐(합·차 혼동 등) 아쉽게 틀린 문항을 스스로 바로잡을 기회를 주기 위해 진행되었습니다. ${name} 학생은 이번 평가에서 1차 ${origAnalysis.score.toFixed(1)}점(${origAnalysis.gradeInfo.code})에서 재시험 ${retakeAnalysis.score.toFixed(1)}점(${retakeAnalysis.gradeInfo.code})으로 ${deltaTxt}하며 1차 오답 중 ${cmp.fixedNums.length}문항을 스스로 해결했고, ${course} 학년 평균(${retakeAnalysis.courseAvg}점)을 ${avgDiffStr} 보여주었습니다.`;
+
+  const finalWrongCount = retakeAnalysis.wrongArr.length;
+  const unitComment = finalWrongCount > 0
+    ? `최종 오답 ${finalWrongCount}문항을 살펴보면 개념 전체의 부족보다는 ${weakNames}의 세부 조건을 끝까지 확인하지 못하거나 풀이 마지막 단계에서 발생한 실수가 중심입니다. 앞으로 문제를 풀 때 구하는 값(합/차·단위·조건)에 밑줄을 긋고, 답안 작성 직전 1회 검산하는 습관을 꾸준히 훈련하겠습니다.`
+    : `최종 오답 없이 전 문항을 완벽하게 해결하며 원래 알고 있던 개념을 실수 없이 풀어내는 탄탄한 실력을 확인했습니다. 앞으로도 꼼꼼한 검산 습관을 유지하며 심화 사고력을 확장해 나가겠습니다.`;
+
+  const weakShortNos = weakTargets.map(u => u.unitNo).join('·');
+  const planBody = (retakeRec.nextPlan || origRec.nextPlan || '').trim()
     ? (retakeRec.nextPlan || origRec.nextPlan).trim()
-    : `새 학기 정규 진도와 유형서를 병행하여 단원별 편차를 줄이고, ${retakeAnalysis.gradeInfo.nextTarget}을 첫 시험부터 안정적으로 달성할 수 있도록 세심하게 지도하겠습니다.`;
+    : `다가오는 ${examMeta.nextTermTitle} 정규 진도 과정에서는 새 학기 핵심 개념과 유형서를 균형 있게 병행하면서 ${weakShortNos} 유사 변형 문제를 함께 다질 예정입니다. 한 학기 동안 끝까지 포기하지 않고 재시험에서 멋진 도약을 보여준 ${name} 학생을 칭찬하며, 다음 평가에서는 첫 시험부터 안정적인 ${retakeAnalysis.gradeInfo.nextTarget}에 도전할 수 있도록 세심하게 지도하겠습니다.`;
 
   const cheerComment = (retakeRec.teacherMemo || origRec.teacherMemo || '').trim();
 
   return {
-    retakeNotice,
-    focusAreaTitle: `${retakeAnalysis.weakestUnit.unitNo}·${retakeAnalysis.weakestDiff.diff}`,
-    focusAreaSub: retakeAnalysis.weakestUnit.unitName ? retakeAnalysis.weakestUnit.unitName.slice(0, 8) : '핵심 개념',
+    nextDirection,
+    diffInsight,
+    strongUnitText,
+    weakUnitText,
     overallComment,
-    unitComment: unitComment.trim(),
-    planIntro,
-    planBullet1Title,
-    planBullet1Body,
-    planBullet2Title,
-    planBullet2Body,
-    planBullet3Title,
-    planBullet3Body,
+    unitComment,
+    planBody,
     cheerComment
   };
 };
@@ -441,607 +474,6 @@ const escapeHtml = (s) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-
-const buildReportPageHtml = (record, analysis, comments, examMeta) => {
-  const cleanName = (record.studentName || '').replace(/\(.*?\)/g, '').trim();
-  const classTag = record.className ? `${record.className} · 총 ${analysis.totalQ}문항` : `총 ${analysis.totalQ}문항`;
-  const subHeader = `${record.course} / ${examMeta.title} (${classTag})`;
-  const dateLabel = formatExamDateKo(record.examDate);
-  const diffStr = analysis.diffFromAvg > 0 ? `+${analysis.diffFromAvg}점` : `${analysis.diffFromAvg}점`;
-  const gradeRows = [
-    { code: 'S등급', range: '90점 이상', wrong: '오답 6개 이하', activeBg: '#eff6ff', activeTxt: '#1d4ed8' },
-    { code: 'A등급', range: '75~89.9점', wrong: '오답 7~15개', activeBg: '#eff6ff', activeTxt: '#1d4ed8' },
-    { code: 'B등급', range: '60~74.9점', wrong: '오답 16~24개', activeBg: '#fef9e7', activeTxt: '#b45309' },
-    { code: 'C등급', range: '59.9점 이하', wrong: '오답 25개 이상', activeBg: '#fdf2f4', activeTxt: '#c92a49' }
-  ];
-
-  const footerLeft = `${examMeta.academyFullName} | 본 보고서는 ${examMeta.shortTitle}(${examMeta.durationMin}분 · ${analysis.totalQ}문항 · 난이도 ${examMeta.diffRatioLabel}) 결과를 바탕으로 작성되었습니다.`;
-  const gInfo = analysis.gradeInfo;
-  const focusLabel = comments.focusAreaSub
-    ? `${comments.focusAreaTitle} (${comments.focusAreaSub})`
-    : comments.focusAreaTitle;
-
-  return `
-  <section class="report-page">
-    <div class="rp-header">
-      <div>
-        <div class="rp-title"><span class="rp-title-name">${escapeHtml(cleanName)}</span><span class="rp-title-sep"></span><span class="rp-title-sub">종합분석</span></div>
-        <div class="rp-sub">${escapeHtml(subHeader)}</div>
-      </div>
-      <div class="rp-header-right">
-        <div class="rp-academy">${escapeHtml(examMeta.academyTitle)}</div>
-        <div class="rp-meta">응시일 ${escapeHtml(dateLabel)}</div>
-        <div class="rp-meta">${examMeta.durationMin}분 · 난이도 ${escapeHtml(examMeta.diffRatioLabel)}</div>
-      </div>
-    </div>
-
-    <div class="rp-sec-title"><span class="rp-gt">&gt;</span> 점수 요약</div>
-    <div class="rp-summary-card">
-      <div class="rp-ring-col">
-        <div class="rp-score-ring" style="border-color:${gInfo.ring};">
-          <div class="rp-ring-num" style="color:${gInfo.color};">${analysis.score.toFixed(1)}</div>
-          <div class="rp-ring-lbl">환산점수</div>
-        </div>
-      </div>
-      <div class="rp-metrics-col">
-        <div class="rp-metrics-row rp-metrics-top">
-          <div class="rp-m-item">
-            <div class="rp-m-lbl">문항 수</div>
-            <div class="rp-m-val">${analysis.totalQ}문항</div>
-          </div>
-          <div class="rp-m-item">
-            <div class="rp-m-lbl">정답 수</div>
-            <div class="rp-m-val">${analysis.correctCount}문항</div>
-          </div>
-          <div class="rp-m-item">
-            <div class="rp-m-lbl">오답 수</div>
-            <div class="rp-m-val">${analysis.wrongCount}문항</div>
-          </div>
-          <div class="rp-m-item">
-            <div class="rp-m-lbl">성취 등급</div>
-            <div class="rp-m-val" style="color:${gInfo.color};">${escapeHtml(gInfo.code)}</div>
-          </div>
-        </div>
-        <div class="rp-metrics-row rp-metrics-bottom">
-          <div class="rp-m-item">
-            <div class="rp-m-lbl">학년 평균 대비</div>
-            <div class="rp-m-val">${escapeHtml(diffStr)}</div>
-          </div>
-          <div class="rp-m-item">
-            <div class="rp-m-lbl">난이도 비율</div>
-            <div class="rp-m-val">${escapeHtml(examMeta.diffRatioLabel)}</div>
-          </div>
-          <div class="rp-m-item rp-m-focus">
-            <div class="rp-m-lbl">집중 성장 영역</div>
-            <div class="rp-m-val rp-m-val-focus">${escapeHtml(focusLabel)}</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="rp-grade-bar">
-      <div class="rp-grade-bar-head">성취 등급 기준</div>
-      ${gradeRows.map(gr => {
-        const isAct = gr.code === gInfo.code;
-        return `
-        <div class="rp-grade-bar-cell" style="${isAct ? `background:${gr.activeBg};color:${gr.activeTxt};` : ''}">
-          <div class="rp-grade-line1"><strong style="${isAct ? `color:${gr.activeTxt};` : ''}">${escapeHtml(gr.code)}</strong> ${escapeHtml(gr.range)}</div>
-          <div class="rp-grade-line2">(${escapeHtml(gr.wrong)})</div>
-        </div>
-      `;
-      }).join('')}
-    </div>
-
-    <div class="rp-comment-box">
-      <div class="rp-comment-head">코멘트 (전체 총평)</div>
-      <div class="rp-comment-body">${escapeHtml(comments.overallComment)}</div>
-    </div>
-
-    <div class="rp-sec-row">
-      <div class="rp-sec-title" style="margin:0;"><span class="rp-gt">&gt;</span> 단원별 성취도 분석</div>
-      <div class="rp-legend">
-        <span><i class="rp-sq" style="background:#3b82f6"></i>안정적 (70%+)</span>
-        <span><i class="rp-sq" style="background:#e89c1e"></i>주의 (40~69%)</span>
-        <span><i class="rp-sq" style="background:#c92a49"></i>집중관리 (39% 이하)</span>
-      </div>
-    </div>
-
-    <table class="rp-unit-table">
-      <thead>
-        <tr>
-          <th style="width:9%">단원</th>
-          <th style="width:27%">단원명</th>
-          <th style="width:8%">출제</th>
-          <th style="width:8%">득점</th>
-          <th style="width:9%">정답률</th>
-          <th style="width:27%">성취도 그래프</th>
-          <th style="width:12%">수준</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${analysis.units.map((u, idx) => `
-          <tr style="${idx % 2 === 1 ? 'background:#f8fafc;' : ''}">
-            <td class="c b">${escapeHtml(u.unitNo)}</td>
-            <td class="l">${escapeHtml(u.unitName)}</td>
-            <td class="c">${u.total}</td>
-            <td class="c">${u.correct}</td>
-            <td class="c b">${u.pct}%</td>
-            <td class="bar-cell">
-              <div class="rp-bar-track">
-                <div class="rp-bar-fill" style="width:${u.pct}%;background:${u.level.grad};"></div>
-              </div>
-            </td>
-            <td class="c">
-              <span class="rp-level-pill" style="background:${u.level.pillBg};color:${u.level.pillText};">${escapeHtml(u.level.label)}</span>
-            </td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-
-    <div class="rp-comment-box">
-      <div class="rp-comment-head">코멘트 (단원·역량별 분석)</div>
-      <div class="rp-comment-body">${escapeHtml(comments.unitComment)}</div>
-    </div>
-
-    <div class="rp-sec-title"><span class="rp-gt">&gt;</span> 난이도별 정답률</div>
-    <div class="rp-diff-grid">
-      ${analysis.diffs.map(d => {
-        const dt = getDiffTheme(d.diff);
-        return `
-        <div class="rp-diff-card" style="border-top:3.5px solid ${dt.accent};">
-          <div class="rp-diff-lbl">${escapeHtml(d.diff)} (${d.total}문항)</div>
-          <div class="rp-diff-pct" style="color:${dt.pct};">${d.pct.toFixed(1)}%</div>
-          <div class="rp-diff-sub">${d.correct}문항 정답</div>
-        </div>
-      `;
-      }).join('')}
-    </div>
-    <div class="rp-footnote">※ 문항 수는 전체 ${analysis.totalQ}문항 기준, %는 학생 정답률입니다.</div>
-
-    <div class="rp-footer">
-      <span>${escapeHtml(footerLeft)}</span>
-      <span class="rp-page-num">1 / 2</span>
-    </div>
-  </section>
-
-  <section class="report-page">
-    <div class="rp-header">
-      <div>
-        <div class="rp-title"><span class="rp-title-name">${escapeHtml(cleanName)}</span><span class="rp-title-sep"></span><span class="rp-title-sub">종합분석</span></div>
-        <div class="rp-sub">${escapeHtml(subHeader)}</div>
-      </div>
-      <div class="rp-header-right">
-        <div class="rp-academy">${escapeHtml(examMeta.academyTitle)}</div>
-        <div class="rp-meta">응시일 ${escapeHtml(dateLabel)}</div>
-      </div>
-    </div>
-
-    <div class="rp-sec-title"><span class="rp-gt">&gt;</span> 취약유형 분석과 ${escapeHtml(examMeta.nextTermTitle)} 학습 대책</div>
-    <div class="rp-plan-box">
-      <p class="rp-plan-intro">${escapeHtml(comments.planIntro)}</p>
-      <ul class="rp-plan-list">
-        <li><strong>${escapeHtml(comments.planBullet1Title)}:</strong> ${escapeHtml(comments.planBullet1Body)}</li>
-        <li><strong>${escapeHtml(comments.planBullet2Title)}:</strong> ${escapeHtml(comments.planBullet2Body)}</li>
-        <li><strong>${escapeHtml(comments.planBullet3Title)}:</strong> ${escapeHtml(comments.planBullet3Body)}</li>
-      </ul>
-    </div>
-
-    ${(comments.cheerComment || '').trim() ? `
-    <div class="rp-cheer-box">
-      <div class="rp-comment-head">담당교사 응원 코멘트</div>
-      <div class="rp-comment-body">${escapeHtml(comments.cheerComment.trim())}</div>
-    </div>` : ''}
-
-    <div class="rp-footer">
-      <span>${escapeHtml(footerLeft)}</span>
-      <span class="rp-page-num">2 / 2</span>
-    </div>
-  </section>
-  `;
-};
-
-const REPORT_CORE_STYLES = `
-  .report-page {
-    box-sizing: border-box;
-    background: #ffffff; color: #0f172a;
-    font-family: 'Noto Serif KR', 'Batang', serif;
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
-    display: flex; flex-direction: column;
-    position: relative;
-  }
-  .report-page *, .report-page *::before, .report-page *::after { box-sizing: border-box; }
-  .rp-header {
-    display: flex; justify-content: space-between; align-items: flex-end;
-    padding-bottom: 10px; margin-bottom: 12px;
-    border-bottom: 2px solid #2b4570;
-  }
-  .rp-title { display: flex; align-items: center; line-height: 1.1; }
-  .rp-title-name { font-family: 'Noto Serif KR', serif; font-size: 19pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px; line-height: 1.1; }
-  .rp-title-sep { display: inline-block; width: 1.5px; height: 17px; background: #cbd5e1; margin: 0 10px; flex-shrink: 0; }
-  .rp-title-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 12.5pt; font-weight: 700; color: #334155; line-height: 1.1; }
-  .rp-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 8.4pt; color: #64748b; margin-top: 6px; font-weight: 500; line-height: 1.3; }
-  .rp-header-right { text-align: right; }
-  .rp-academy { font-family: 'Noto Serif KR', serif; font-size: 11pt; font-weight: 900; color: #1b2f52; line-height: 1.2; }
-  .rp-meta { font-family: 'Noto Sans KR', sans-serif; font-size: 7.9pt; color: #64748b; margin-top: 2px; line-height: 1.25; }
-
-  .rp-sec-title {
-    font-family: 'Noto Serif KR', serif; font-size: 10.6pt; font-weight: 700; color: #1e293b;
-    margin: 10px 0 7px 0; display: flex; align-items: center; gap: 5px; line-height: 1.2;
-  }
-  .rp-gt { color: #3b82f6; font-family: 'Noto Sans KR', sans-serif; font-weight: 800; line-height: 1; }
-  .rp-sec-row { display: flex; justify-content: space-between; align-items: center; margin: 11px 0 6px 0; gap: 8px; }
-  .rp-legend { font-family: 'Noto Sans KR', sans-serif; font-size: 7.5pt; color: #64748b; display: flex; gap: 11px; align-items: center; }
-  .rp-legend span { display: inline-flex; align-items: center; gap: 4px; line-height: 1.1; }
-  .rp-sq { display: inline-block; width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }
-
-  /* 점수 요약 (좌측 원형 링 + 우측 깔끔한 메트릭) */
-  .rp-summary-card {
-    display: grid; grid-template-columns: 124px 1fr; align-items: center;
-    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;
-    padding: 12px 16px; margin-bottom: 8px; gap: 14px;
-  }
-  .rp-ring-col { display: flex; justify-content: center; align-items: center; }
-  .rp-score-ring {
-    width: 86px; height: 86px; border-radius: 50%;
-    border: 5px solid #3b82f6; background: #ffffff;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    padding-bottom: 3px;
-  }
-  .rp-ring-num { font-family: 'Noto Sans KR', sans-serif; font-size: 16.5pt; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; }
-  .rp-ring-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 7pt; color: #64748b; font-weight: 600; margin-top: 3px; line-height: 1; }
-
-  .rp-metrics-col { display: flex; flex-direction: column; gap: 9px; }
-  .rp-metrics-row { display: grid; text-align: center; align-items: center; }
-  .rp-metrics-top { grid-template-columns: repeat(4, 1fr); padding-bottom: 9px; border-bottom: 1px solid #f1f5f9; }
-  .rp-metrics-bottom { grid-template-columns: 1fr 1fr 2fr; }
-  .rp-m-item { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 4px; }
-  .rp-m-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 7.3pt; color: #94a3b8; font-weight: 500; margin-bottom: 3px; line-height: 1.1; }
-  .rp-m-val { font-family: 'Noto Sans KR', sans-serif; font-size: 11.2pt; font-weight: 800; color: #1e293b; line-height: 1.2; white-space: nowrap; }
-  .rp-m-val-focus { color: #c92a49; font-size: 10.4pt; white-space: normal; word-break: keep-all; }
-
-  /* 가로형 성취 등급 기준 스트립 */
-  .rp-grade-bar {
-    display: grid; grid-template-columns: 94px repeat(4, 1fr);
-    border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden;
-    margin-bottom: 10px; font-family: 'Noto Sans KR', sans-serif; color: #475569;
-  }
-  .rp-grade-bar-head {
-    background: #eef2f7; color: #1e3357; font-size: 7.6pt; font-weight: 700;
-    display: flex; align-items: center; justify-content: center; padding: 7px 6px;
-    border-right: 1px solid #e2e8f0; line-height: 1.2;
-  }
-  .rp-grade-bar-cell {
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    padding: 6px 5px; text-align: center; background: #ffffff;
-    border-right: 1px solid #f1f5f9; gap: 2px;
-  }
-  .rp-grade-bar-cell:last-child { border-right: none; }
-  .rp-grade-line1 { font-size: 7.3pt; line-height: 1.2; white-space: nowrap; }
-  .rp-grade-line1 strong { color: #1e293b; font-weight: 800; }
-  .rp-grade-line2 { font-size: 6.8pt; color: #64748b; line-height: 1.15; white-space: nowrap; }
-
-  /* 절제된 뉴트럴 코멘트 박스 */
-  .rp-comment-box {
-    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px;
-    padding: 10px 14px; margin-bottom: 10px;
-  }
-  .rp-comment-head { font-family: 'Noto Sans KR', sans-serif; font-size: 8.5pt; font-weight: 700; color: #1e293b; margin-bottom: 4px; line-height: 1.25; }
-  .rp-comment-body { font-family: 'Noto Serif KR', serif; font-size: 8.8pt; line-height: 1.66; color: #334155; word-break: keep-all; white-space: pre-wrap; }
-
-  /* 단원별 성취도 표 */
-  .rp-unit-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-family: 'Noto Sans KR', sans-serif; font-size: 8.3pt; }
-  .rp-unit-table th {
-    background: #1f365c; color: #ffffff; font-weight: 700;
-    padding: 6px 6px 8px 6px; text-align: center; vertical-align: middle; border: none; line-height: 1.2;
-  }
-  .rp-unit-table td {
-    padding: 6.5px 8px; border-bottom: 1px solid #edf2f7; color: #334155;
-    vertical-align: middle; line-height: 1.25;
-  }
-  .rp-unit-table td.c { text-align: center; }
-  .rp-unit-table td.l { text-align: left; }
-  .rp-unit-table td.b { font-weight: 700; color: #1e293b; }
-  .rp-unit-table td.bar-cell { padding: 6.5px 10px; vertical-align: middle; }
-  .rp-bar-track { width: 100%; height: 7.5px; background: #e8edf3; border-radius: 999px; overflow: hidden; }
-  .rp-bar-fill { height: 100%; border-radius: 999px; }
-  .rp-level-pill {
-    display: inline-flex; align-items: center; justify-content: center;
-    height: 20px; padding: 0 9px 1.5px 9px; border-radius: 4px;
-    font-size: 7.3pt; font-weight: 700; line-height: 1; white-space: nowrap;
-  }
-
-  /* 난이도별 정답률 (깔끔한 흰색 카드 + 상단 컬러 라인 + 컬러 숫자 · 기본/실력/심화 3단계) */
-  .rp-diff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; margin-bottom: 7px; }
-  .rp-diff-card {
-    background: #ffffff; border: 1px solid #e2e8f0; border-top: 3.5px solid #3b82f6;
-    border-radius: 6px; padding: 11px 8px; text-align: center;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-  }
-  .rp-diff-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 8.3pt; font-weight: 700; color: #334155; line-height: 1.2; }
-  .rp-diff-pct { font-family: 'Noto Sans KR', sans-serif; font-size: 14.8pt; font-weight: 800; color: #1e293b; margin: 5px 0 4px 0; line-height: 1.1; }
-  .rp-diff-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 7.5pt; color: #64748b; line-height: 1.2; }
-  .rp-footnote { font-family: 'Noto Sans KR', sans-serif; font-size: 7.3pt; color: #94a3b8; text-align: right; margin-top: 1px; }
-
-  /* 2페이지 학습 대책 & 응원 코멘트 (절제된 뉴트럴 톤) */
-  .rp-plan-box {
-    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px;
-    padding: 15px 18px; margin-bottom: 14px;
-  }
-  .rp-plan-intro { font-family: 'Noto Serif KR', serif; font-size: 9.1pt; line-height: 1.72; color: #334155; margin: 0 0 11px 0; word-break: keep-all; }
-  .rp-plan-list { margin: 0; padding-left: 16px; font-family: 'Noto Serif KR', serif; font-size: 9pt; line-height: 1.74; color: #334155; }
-  .rp-plan-list li { margin-bottom: 8px; word-break: keep-all; }
-  .rp-plan-list li strong { font-weight: 700; color: #0f172a; }
-
-  .rp-cheer-box {
-    background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #2b4570;
-    border-radius: 6px; padding: 14px 16px; margin-bottom: 16px;
-  }
-
-  .rp-footer {
-    margin-top: auto; padding-top: 7px; border-top: 1px solid #e2e8f0;
-    display: flex; justify-content: space-between; align-items: center;
-    font-family: 'Noto Sans KR', sans-serif; font-size: 7.4pt; color: #94a3b8; line-height: 1.2;
-  }
-  .rp-page-num { font-weight: 700; color: #475569; }
-
-  /* ===== 1차 · 재시험 비교 보고서 전용 스타일 (절제된 컬러감) ===== */
-  .rp-cmp-badge {
-    display: inline-flex; align-items: center; justify-content: center;
-    height: 22px; margin-left: 9px; padding: 0 9px 1.5px 9px; border-radius: 4px;
-    background: #eef2f7; color: #1f365c; border: 1px solid #cbd5e1;
-    font-family: 'Noto Sans KR', sans-serif; font-size: 7.8pt; font-weight: 700; line-height: 1; letter-spacing: 0;
-  }
-  .rp-retake-notice {
-    background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #2b4570;
-    border-radius: 6px; padding: 8px 12px; margin-bottom: 10px;
-    font-family: 'Noto Sans KR', sans-serif; font-size: 7.9pt; line-height: 1.56; color: #475569; word-break: keep-all;
-  }
-  .rp-retake-notice strong { color: #1e3357; }
-  .rp-cmp-hero {
-    display: grid; grid-template-columns: 1fr 0.92fr 1.08fr; gap: 9px; margin-bottom: 8px; align-items: stretch;
-  }
-  .rp-cmp-card {
-    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;
-    padding: 10px 11px; text-align: center;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-  }
-  .rp-cmp-card-delta { background: #f8fafc; }
-  .rp-cmp-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 7.5pt; font-weight: 600; color: #64748b; line-height: 1.2; }
-  .rp-cmp-score { font-family: 'Noto Sans KR', sans-serif; font-size: 17.5pt; font-weight: 800; line-height: 1.1; margin: 4px 0 3px 0; }
-  .rp-cmp-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 7.3pt; color: #64748b; line-height: 1.25; }
-  .rp-cmp-pill {
-    display: inline-flex; align-items: center; justify-content: center;
-    height: 20px; margin-top: 4px; padding: 0 9px 1.5px 9px; border-radius: 4px;
-    font-family: 'Noto Sans KR', sans-serif; font-size: 7.2pt; font-weight: 700; line-height: 1;
-  }
-  .rp-cmp-wrong-row {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 9px;
-  }
-  .rp-cmp-wrong-box {
-    background: #f8fafc; border: 1px solid #e2e8f0;
-    border-radius: 6px; padding: 8px 13px; font-family: 'Noto Sans KR', sans-serif; font-size: 8pt; line-height: 1.3; color: #334155;
-    display: flex; align-items: center; justify-content: space-between;
-  }
-  .rp-cmp-wrong-val { font-size: 10.5pt; font-weight: 800; line-height: 1.1; }
-  .rp-cmp-wrong-fixed { border-left: 3px solid #3b82f6; }
-  .rp-cmp-wrong-repeat { border-left: 3px solid #c92a49; }
-  .rp-dual-bar-wrap { display: flex; flex-direction: column; gap: 4px; }
-  .rp-dual-bar-row { display: flex; align-items: center; gap: 6px; }
-  .rp-dual-tag { font-size: 6.8pt; font-weight: 700; color: #94a3b8; width: 18px; text-align: right; flex-shrink: 0; line-height: 1; }
-  .rp-dual-track { flex: 1; height: 6.5px; background: #e8edf3; border-radius: 999px; overflow: hidden; }
-  .rp-dual-fill { height: 100%; border-radius: 999px; }
-`;
-
-const buildCompareReportPageHtml = (origRec, origAnalysis, retakeRec, retakeAnalysis, cmp, comments, examMeta) => {
-  const { baseName } = parseRetakeName(origRec.studentName || retakeRec.studentName);
-  const cleanName = baseName.replace(/\(.*?\)/g, '').trim();
-  const classTag = (retakeRec.className || origRec.className)
-    ? `${retakeRec.className || origRec.className} · 총 ${retakeAnalysis.totalQ}문항`
-    : `총 ${retakeAnalysis.totalQ}문항`;
-  const subHeader = `${retakeRec.course || origRec.course} / ${examMeta.title} (${classTag})`;
-  const origDateLabel = formatExamDateKo(origRec.examDate);
-  const retakeDateLabel = formatExamDateKo(retakeRec.examDate);
-  const footerLeft = `${examMeta.academyFullName} | 본 보고서는 ${examMeta.shortTitle} 1차·재시험 비교 결과를 바탕으로 작성되었습니다.`;
-
-  const deltaSign = cmp.scoreDelta > 0 ? `+${cmp.scoreDelta.toFixed(1)}점` : `${cmp.scoreDelta.toFixed(1)}점`;
-  const deltaColor = cmp.scoreDelta > 0 ? '#2563eb' : cmp.scoreDelta < 0 ? '#c92a49' : '#475569';
-  const gradeTransition = origAnalysis.gradeInfo.code !== retakeAnalysis.gradeInfo.code
-    ? `${origAnalysis.gradeInfo.code} → ${retakeAnalysis.gradeInfo.code}`
-    : `${retakeAnalysis.gradeInfo.code} 유지`;
-  const avgDiffStr = retakeAnalysis.diffFromAvg > 0 ? `+${retakeAnalysis.diffFromAvg}점` : `${retakeAnalysis.diffFromAvg}점`;
-  const fixedStr = cmp.fixedNums.length > 0 ? `${formatCompactQuestionNumbers(cmp.fixedNums)}번` : '없음';
-  const finalWrongStr = retakeAnalysis.wrongArr.length > 0 ? `${formatCompactQuestionNumbers(retakeAnalysis.wrongArr)}번` : '없음 (전 문항 정답)';
-
-  return `
-  <section class="report-page">
-    <div class="rp-header">
-      <div>
-        <div class="rp-title"><span class="rp-title-name">${escapeHtml(cleanName)}</span><span class="rp-title-sep"></span><span class="rp-title-sub">종합분석</span><span class="rp-cmp-badge">1차 · 재시험 비교</span></div>
-        <div class="rp-sub">${escapeHtml(subHeader)}</div>
-      </div>
-      <div class="rp-header-right">
-        <div class="rp-academy">${escapeHtml(examMeta.academyTitle)}</div>
-        <div class="rp-meta">1차 ${escapeHtml(origDateLabel)}</div>
-        <div class="rp-meta">재시험 ${escapeHtml(retakeDateLabel)}</div>
-      </div>
-    </div>
-
-    <div class="rp-retake-notice">
-      <strong>※ 재시험 진행 안내:</strong> ${escapeHtml(comments.retakeNotice)}
-    </div>
-
-    <div class="rp-sec-title" style="margin-top:6px;"><span class="rp-gt">&gt;</span> 1차 · 재시험 점수 비교 요약</div>
-    <div class="rp-cmp-hero">
-      <div class="rp-cmp-card">
-        <div class="rp-cmp-lbl">1차 평가 결과</div>
-        <div class="rp-cmp-score" style="color:#475569;">${origAnalysis.score.toFixed(1)}<span style="font-size:10pt;font-weight:700;">점</span></div>
-        <div class="rp-cmp-sub">정답 ${origAnalysis.correctCount} / 오답 ${origAnalysis.wrongCount}</div>
-        <span class="rp-cmp-pill" style="background:#f1f5f9;color:#475569;">${escapeHtml(origAnalysis.gradeInfo.code)} · ${escapeHtml(origAnalysis.gradeInfo.sub)}</span>
-      </div>
-      <div class="rp-cmp-card rp-cmp-card-delta">
-        <div class="rp-cmp-lbl">1차 → 재시험 변화</div>
-        <div class="rp-cmp-score" style="color:${deltaColor};">${escapeHtml(deltaSign)}</div>
-        <div class="rp-cmp-sub">${cmp.correctDelta >= 0 ? `정답 +${cmp.correctDelta}문항 (오답 ${Math.abs(cmp.wrongDelta)}개 감소)` : `정답 ${cmp.correctDelta}문항`}</div>
-        <span class="rp-cmp-pill" style="background:#eff6ff;color:#2563eb;">${escapeHtml(gradeTransition)}</span>
-      </div>
-      <div class="rp-cmp-card" style="border-top:3.5px solid ${retakeAnalysis.gradeInfo.ring};">
-        <div class="rp-cmp-lbl">재시험 최종 결과</div>
-        <div class="rp-cmp-score" style="color:${retakeAnalysis.gradeInfo.color};">${retakeAnalysis.score.toFixed(1)}<span style="font-size:10pt;font-weight:700;">점</span></div>
-        <div class="rp-cmp-sub">정답 ${retakeAnalysis.correctCount} / 오답 ${retakeAnalysis.wrongCount} (학년평균 ${escapeHtml(avgDiffStr)})</div>
-        <span class="rp-cmp-pill" style="background:${retakeAnalysis.gradeInfo.bg};color:${retakeAnalysis.gradeInfo.color};">${escapeHtml(retakeAnalysis.gradeInfo.code)} · ${escapeHtml(retakeAnalysis.gradeInfo.sub)}</span>
-      </div>
-    </div>
-
-    <div class="rp-cmp-wrong-row">
-      <div class="rp-cmp-wrong-box rp-cmp-wrong-fixed">
-        <strong style="color:#1e293b;">재시험에서 바로잡은 문항</strong>
-        <span class="rp-cmp-wrong-val" style="color:#2563eb;">${cmp.fixedNums.length}문항</span>
-      </div>
-      <div class="rp-cmp-wrong-box rp-cmp-wrong-repeat">
-        <strong style="color:#1e293b;">최종 오답 <span style="font-weight:500;color:#64748b;font-size:7.4pt;">(집중 보완)</span></strong>
-        <span class="rp-cmp-wrong-val" style="color:#c92a49;">${retakeAnalysis.wrongArr.length}문항</span>
-      </div>
-    </div>
-
-    <div class="rp-comment-box">
-      <div class="rp-comment-head">코멘트 (1차 · 재시험 종합 총평)</div>
-      <div class="rp-comment-body">${escapeHtml(comments.overallComment)}</div>
-    </div>
-
-    <div class="rp-sec-row" style="margin:9px 0 5px 0;">
-      <div class="rp-sec-title" style="margin:0;"><span class="rp-gt">&gt;</span> 단원별 성취도 비교 (1차 vs 재시험)</div>
-      <div class="rp-legend">
-        <span><i class="rp-sq" style="background:#94a3b8"></i>1차</span>
-        <span><i class="rp-sq" style="background:#3b82f6"></i>안정적 (70%+)</span>
-        <span><i class="rp-sq" style="background:#e89c1e"></i>주의 (40~69%)</span>
-        <span><i class="rp-sq" style="background:#c92a49"></i>집중관리 (39% 이하)</span>
-      </div>
-    </div>
-
-    <table class="rp-unit-table" style="margin-bottom:9px;">
-      <thead>
-        <tr>
-          <th style="width:8%">단원</th>
-          <th style="width:24%">단원명</th>
-          <th style="width:8%">1차</th>
-          <th style="width:9%">재시험</th>
-          <th style="width:10%">변화</th>
-          <th style="width:29%">성취도 비교 그래프</th>
-          <th style="width:12%">최종 수준</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${cmp.unitDiffs.map((u, idx) => {
-          const dTxt = u.pctDelta > 0 ? `+${u.pctDelta}%p` : u.pctDelta < 0 ? `${u.pctDelta}%p` : '유지';
-          const dClr = u.pctDelta > 0 ? '#2563eb' : u.pctDelta < 0 ? '#c92a49' : '#64748b';
-          return `
-          <tr style="${idx % 2 === 1 ? 'background:#f8fafc;' : ''}">
-            <td class="c b">${escapeHtml(u.unitNo)}</td>
-            <td class="l">${escapeHtml(u.unitName)}</td>
-            <td class="c" style="color:#94a3b8;">${u.origPct}%</td>
-            <td class="c b">${u.retakePct}%</td>
-            <td class="c b" style="color:${dClr};">${escapeHtml(dTxt)}</td>
-            <td class="bar-cell" style="padding:4.5px 9px;">
-              <div class="rp-dual-bar-wrap">
-                <div class="rp-dual-bar-row">
-                  <span class="rp-dual-tag">1차</span>
-                  <div class="rp-dual-track"><div class="rp-dual-fill" style="width:${u.origPct}%;background:#94a3b8;"></div></div>
-                </div>
-                <div class="rp-dual-bar-row">
-                  <span class="rp-dual-tag" style="color:#1e3357;">재</span>
-                  <div class="rp-dual-track"><div class="rp-dual-fill" style="width:${u.retakePct}%;background:${u.level.grad};"></div></div>
-                </div>
-              </div>
-            </td>
-            <td class="c">
-              <span class="rp-level-pill" style="background:${u.level.pillBg};color:${u.level.pillText};">${escapeHtml(u.level.label)}</span>
-            </td>
-          </tr>
-        `;
-        }).join('')}
-      </tbody>
-    </table>
-
-    <div class="rp-sec-title" style="margin:6px 0 6px 0;"><span class="rp-gt">&gt;</span> 난이도별 정답률 비교 (1차 → 재시험)</div>
-    <div class="rp-diff-grid" style="margin-bottom:5px;">
-      ${cmp.diffDiffs.map(d => {
-        const dt = getDiffTheme(d.diff);
-        const dpTxt = d.pctDelta > 0 ? `+${d.pctDelta.toFixed(1)}%p` : d.pctDelta < 0 ? `${d.pctDelta.toFixed(1)}%p` : '유지';
-        const dpClr = d.pctDelta > 0 ? '#2563eb' : d.pctDelta < 0 ? '#c92a49' : '#64748b';
-        return `
-        <div class="rp-diff-card" style="border-top:3.5px solid ${dt.accent};padding:8px 8px;">
-          <div class="rp-diff-lbl">${escapeHtml(d.diff)} (${d.total}문항)</div>
-          <div class="rp-diff-pct" style="color:${dt.pct};font-size:13.8pt;">${d.retakePct.toFixed(1)}%</div>
-          <div class="rp-diff-sub">1차 ${d.origPct.toFixed(1)}% → <strong style="color:${dpClr};">${escapeHtml(dpTxt)}</strong></div>
-        </div>
-      `;
-      }).join('')}
-    </div>
-    <div class="rp-footnote">※ 문항 수는 전체 ${retakeAnalysis.totalQ}문항 기준, %는 학생 정답률입니다.</div>
-
-    <div class="rp-footer">
-      <span>${escapeHtml(footerLeft)}</span>
-      <span class="rp-page-num">1 / 2</span>
-    </div>
-  </section>
-
-  <section class="report-page">
-    <div class="rp-header">
-      <div>
-        <div class="rp-title"><span class="rp-title-name">${escapeHtml(cleanName)}</span><span class="rp-title-sep"></span><span class="rp-title-sub">종합분석</span><span class="rp-cmp-badge">1차 · 재시험 비교</span></div>
-        <div class="rp-sub">${escapeHtml(subHeader)}</div>
-      </div>
-      <div class="rp-header-right">
-        <div class="rp-academy">${escapeHtml(examMeta.academyTitle)}</div>
-        <div class="rp-meta">1차 ${escapeHtml(origDateLabel)} · 재시험 ${escapeHtml(retakeDateLabel)}</div>
-      </div>
-    </div>
-
-    <div class="rp-sec-title"><span class="rp-gt">&gt;</span> 1차 · 재시험 단원 및 역량 상세 비교</div>
-    <div class="rp-comment-box" style="padding:13px 16px;margin-bottom:14px;">
-      <div class="rp-comment-head">코멘트 (단원·역량별 변화 분석)</div>
-      <div class="rp-comment-body">${escapeHtml(comments.unitComment)}</div>
-    </div>
-
-    <div class="rp-sec-title"><span class="rp-gt">&gt;</span> 취약유형 분석과 ${escapeHtml(examMeta.nextTermTitle)} 학습 대책</div>
-    <div class="rp-plan-box">
-      <p class="rp-plan-intro">${escapeHtml(comments.planIntro)}</p>
-      <ul class="rp-plan-list">
-        <li><strong>${escapeHtml(comments.planBullet1Title)}:</strong> ${escapeHtml(comments.planBullet1Body)}</li>
-        <li><strong>${escapeHtml(comments.planBullet2Title)}:</strong> ${escapeHtml(comments.planBullet2Body)}</li>
-        <li><strong>${escapeHtml(comments.planBullet3Title)}:</strong> ${escapeHtml(comments.planBullet3Body)}</li>
-      </ul>
-    </div>
-
-    ${(comments.cheerComment || '').trim() ? `
-    <div class="rp-cheer-box">
-      <div class="rp-comment-head">담당교사 응원 코멘트</div>
-      <div class="rp-comment-body">${escapeHtml(comments.cheerComment.trim())}</div>
-    </div>` : ''}
-
-    <div class="rp-footer">
-      <span>${escapeHtml(footerLeft)}</span>
-      <span class="rp-page-num">2 / 2</span>
-    </div>
-  </section>
-  `;
-};
-
-const REPORT_PRINT_PAGE_STYLES = `
-  @page { size: A4 portrait; margin: 13mm 14mm 12mm 14mm; }
-  body {
-    margin: 0; padding: 0; background: #ffffff; color: #0f172a;
-    font-family: 'Noto Serif KR', 'Batang', serif;
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
-  }
-  .report-page {
-    width: 100%; min-height: 268mm;
-    page-break-after: always;
-  }
-  .report-page:last-child { page-break-after: auto; }
-  ${REPORT_CORE_STYLES}
-`;
 
 export default function ExamManagementPage({
   db,
@@ -1567,7 +999,8 @@ export default function ExamManagementPage({
       <title>${escapeHtml(titleText)}</title>
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-      <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&family=Noto+Serif+KR:wght@400;600;700;900&display=swap" rel="stylesheet" />
+      <link href="https://cdn.jsdelivr.net/npm/font-kopubworld@1.0.3/dotum.min.css" rel="stylesheet" />
+      <link href="https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@400;700;800&display=swap" rel="stylesheet" />
       <style>${REPORT_PRINT_PAGE_STYLES}</style>
     </head><body>
       ${pagesHtml}
@@ -1650,7 +1083,7 @@ export default function ExamManagementPage({
       });
       showToast(
         format === 'jpg'
-          ? `${baseStudent} 학생 보고서 JPG(1p·2p)가 저장되었습니다!`
+          ? `${baseStudent} 학생 보고서 JPG 이미지가 저장되었습니다!`
           : `${baseStudent} 학생 보고서 PDF 파일이 저장되었습니다!`
       );
     } catch (err) {
@@ -1750,7 +1183,7 @@ export default function ExamManagementPage({
       alert('출력할 학생이 없습니다.');
       return;
     }
-    if (filteredScores.length > 25 && !window.confirm(`현재 표시된 ${filteredScores.length}명의 보고서(${filteredScores.length * 2}페이지)를 한 번에 인쇄/PDF 저장하시겠습니까?`)) {
+    if (filteredScores.length > 25 && !window.confirm(`현재 표시된 ${filteredScores.length}명의 보고서(${filteredScores.length}페이지)를 한 번에 인쇄/PDF 저장하시겠습니까?`)) {
       return;
     }
     const payload = filteredScores.map(rec => {
@@ -1782,7 +1215,7 @@ export default function ExamManagementPage({
               시험 성적 관리 · 성취도 평가 보고서 생성기
             </h2>
             <p className="text-xs text-slate-300">
-              60문항 통합양식 엑셀(.xlsx)을 업로드하거나 직접 오답을 입력한 뒤 <strong>[보고서 작성]</strong> 버튼을 누르면 공식 Noto Serif KR 양식(2페이지 A4 PDF)이 즉시 생성됩니다.
+              60문항 통합양식 엑셀(.xlsx)을 업로드하거나 직접 오답을 입력한 뒤 <strong>[보고서]</strong> 버튼을 누르면 공식 <strong>A4 1장 카드형 보고서(PDF/JPG)</strong>가 즉시 생성됩니다.
             </p>
           </div>
 
@@ -2222,7 +1655,7 @@ export default function ExamManagementPage({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">보고서 2페이지 학습 대책 학기명</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">보고서 다음 학기명</label>
                 <input
                   type="text"
                   placeholder="예: 2027년 2학기"
@@ -2378,7 +1811,7 @@ export default function ExamManagementPage({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">차기 학기 학습 계획 (선택)</label>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">다음 학기 학습 계획 (선택)</label>
                     <input
                       type="text"
                       placeholder="보고서 로드맵에 반영할 메모"
@@ -2421,7 +1854,7 @@ export default function ExamManagementPage({
           : `${reportTarget.studentName} 종합분석 보고서`;
         const headerMeta = isCompare
           ? `${reportTarget.retakeRec.course} · 1차 ${reportTarget.origRec.analysis.score.toFixed(1)}점 → 재시험 ${reportTarget.retakeRec.analysis.score.toFixed(1)}점 (${reportTarget.cmp.scoreDelta > 0 ? `+${reportTarget.cmp.scoreDelta.toFixed(1)}` : reportTarget.cmp.scoreDelta.toFixed(1)}점)`
-          : `${reportTarget.course} · ${reportTarget.analysis.score.toFixed(1)}점 (${reportTarget.analysis.gradeInfo.code}) · Noto Serif KR 공식 양식`;
+          : `${reportTarget.course} · ${reportTarget.analysis.score.toFixed(1)}점 (${reportTarget.analysis.gradeInfo.code}) · A4 1장 공식 양식`;
         const previewHtml = isCompare
           ? buildCompareReportPageHtml(
               reportTarget.origRec,
@@ -2513,7 +1946,7 @@ export default function ExamManagementPage({
                   disabled={Boolean(exportProgress)}
                   onClick={() => handleDownloadSingleFile('pdf')}
                   className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
-                  title="이 학생의 A4 2장 PDF 파일 바로 다운로드"
+                  title="이 학생의 A4 1장 PDF 파일 바로 다운로드"
                 >
                   <Download className="w-3.5 h-3.5" />PDF 저장
                 </button>
@@ -2522,7 +1955,7 @@ export default function ExamManagementPage({
                   disabled={Boolean(exportProgress)}
                   onClick={() => handleDownloadSingleFile('jpg')}
                   className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
-                  title="카톡·문자 발송용 고화질 JPG(1p·2p) 바로 다운로드"
+                  title="카톡·문자 발송용 고화질 JPG 이미지 바로 다운로드"
                 >
                   <ImageIcon className="w-3.5 h-3.5" />JPG 저장
                 </button>
@@ -2548,95 +1981,81 @@ export default function ExamManagementPage({
                   ✏️ 왼쪽에서 문구를 다듬으면 오른쪽 A4 보고서에 실시간 반영됩니다. 완료 후 상단 <strong>[PDF 저장]</strong> 또는 <strong>[JPG 저장]</strong>을 누르세요.
                 </div>
 
-                {isCompare ? (
-                  <div>
-                    <label className="block text-[11px] font-bold text-violet-700 mb-1">1페이지 상단 · 재시험 진행 취지 안내</label>
-                    <textarea
-                      rows={3}
-                      value={reportComments.retakeNotice || ''}
-                      onChange={e => setReportComments({ ...reportComments, retakeNotice: e.target.value })}
-                      className="w-full p-2.5 border border-violet-300 bg-violet-50/40 rounded-xl text-xs leading-relaxed"
-                    />
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">집중 성장 영역 (제목)</label>
-                      <input
-                        type="text"
-                        value={reportComments.focusAreaTitle}
-                        onChange={e => setReportComments({ ...reportComments, focusAreaTitle: e.target.value })}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">집중 성장 영역 (보조 키워드)</label>
-                      <input
-                        type="text"
-                        value={reportComments.focusAreaSub}
-                        onChange={e => setReportComments({ ...reportComments, focusAreaSub: e.target.value })}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
-                      />
-                    </div>
-                  </div>
-                )}
-
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    {isCompare ? '1페이지 · 코멘트 (1차 · 재시험 종합 총평)' : '1페이지 · 코멘트 (전체 총평)'}
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={reportComments.overallComment}
-                    onChange={e => setReportComments({ ...reportComments, overallComment: e.target.value })}
-                    className="w-full p-2.5 border border-slate-300 rounded-xl text-xs leading-relaxed"
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">상단 카드 · 다음 학습 방향</label>
+                  <input
+                    type="text"
+                    value={reportComments.nextDirection || ''}
+                    onChange={e => setReportComments({ ...reportComments, nextDirection: e.target.value })}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    {isCompare ? '2페이지 · 코멘트 (단원·역량별 변화 분석)' : '1페이지 · 코멘트 (단원·역량별 분석)'}
-                  </label>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">02 난이도별 정답률 · 한 줄 요약</label>
                   <textarea
-                    rows={4}
-                    value={reportComments.unitComment}
-                    onChange={e => setReportComments({ ...reportComments, unitComment: e.target.value })}
-                    className="w-full p-2.5 border border-slate-300 rounded-xl text-xs leading-relaxed"
+                    rows={2}
+                    value={reportComments.diffInsight || ''}
+                    onChange={e => setReportComments({ ...reportComments, diffInsight: e.target.value })}
+                    className="w-full p-2 border border-slate-300 rounded-xl text-xs leading-relaxed"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-sky-700 mb-1">03 강점 단원 분석</label>
+                    <textarea
+                      rows={3}
+                      value={reportComments.strongUnitText || ''}
+                      onChange={e => setReportComments({ ...reportComments, strongUnitText: e.target.value })}
+                      className="w-full p-2 border border-sky-200 bg-sky-50/30 rounded-xl text-xs leading-relaxed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-rose-700 mb-1">04 보완 필요 단원 분석</label>
+                    <textarea
+                      rows={3}
+                      value={reportComments.weakUnitText || ''}
+                      onChange={e => setReportComments({ ...reportComments, weakUnitText: e.target.value })}
+                      className="w-full p-2 border border-rose-200 bg-rose-50/30 rounded-xl text-xs leading-relaxed"
+                    />
+                  </div>
                 </div>
 
                 <div className="pt-2 border-t border-slate-200 space-y-2.5">
-                  <div className="text-xs font-extrabold text-slate-800">2페이지 · 취약유형 분석 및 학습 대책</div>
+                  <div className="text-xs font-extrabold text-slate-800">05 종합 코멘트 및 다음 학기 학습 계획</div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">도입 문장</label>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">1단락 · 종합 총평</label>
                     <textarea
-                      rows={2}
-                      value={reportComments.planIntro}
-                      onChange={e => setReportComments({ ...reportComments, planIntro: e.target.value })}
-                      className="w-full p-2 border border-slate-300 rounded-lg text-xs leading-relaxed"
+                      rows={4}
+                      value={reportComments.overallComment || ''}
+                      onChange={e => setReportComments({ ...reportComments, overallComment: e.target.value })}
+                      className="w-full p-2 border border-slate-300 rounded-xl text-xs leading-relaxed"
                     />
                   </div>
-                  {[1, 2, 3].map(n => (
-                    <div key={`pb_${n}`} className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1.5">
-                      <input
-                        type="text"
-                        value={reportComments[`planBullet${n}Title`]}
-                        onChange={e => setReportComments({ ...reportComments, [`planBullet${n}Title`]: e.target.value })}
-                        className="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-extrabold"
-                      />
-                      <textarea
-                        rows={2}
-                        value={reportComments[`planBullet${n}Body`]}
-                        onChange={e => setReportComments({ ...reportComments, [`planBullet${n}Body`]: e.target.value })}
-                        className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs leading-relaxed"
-                      />
-                    </div>
-                  ))}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">2단락 · 오답 원인 및 풀이 습관</label>
+                    <textarea
+                      rows={4}
+                      value={reportComments.unitComment || ''}
+                      onChange={e => setReportComments({ ...reportComments, unitComment: e.target.value })}
+                      className="w-full p-2 border border-slate-300 rounded-xl text-xs leading-relaxed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">3단락 · 다음 학기 학습 계획</label>
+                    <textarea
+                      rows={4}
+                      value={reportComments.planBody || ''}
+                      onChange={e => setReportComments({ ...reportComments, planBody: e.target.value })}
+                      className="w-full p-2 border border-slate-300 rounded-xl text-xs leading-relaxed"
+                    />
+                  </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[11px] font-bold text-slate-600">2페이지 · 담당교사 응원 코멘트 <span className="text-slate-400 font-normal">(비워두면 생략)</span></label>
+                    <label className="block text-[11px] font-bold text-slate-600">담당교사 추가 코멘트 <span className="text-slate-400 font-normal">(비워두면 생략)</span></label>
                     {(reportComments.cheerComment || '').trim() && (
                       <button
                         type="button"
@@ -2648,8 +2067,8 @@ export default function ExamManagementPage({
                     )}
                   </div>
                   <textarea
-                    rows={3}
-                    placeholder="입력하지 않으면 보고서에서 담당교사 응원 코멘트 박스가 빠집니다."
+                    rows={2}
+                    placeholder="입력하지 않으면 보고서에서 추가 코멘트 박스가 빠집니다."
                     value={reportComments.cheerComment || ''}
                     onChange={e => setReportComments({ ...reportComments, cheerComment: e.target.value })}
                     className="w-full p-2.5 border border-slate-300 rounded-xl text-xs leading-relaxed"
@@ -2661,13 +2080,14 @@ export default function ExamManagementPage({
               <div className="lg:col-span-8 bg-slate-200/80 p-4 sm:p-6 overflow-auto">
                 <style>{`
                   ${REPORT_CORE_STYLES}
-                  .live-a4-wrap .report-page {
-                    width: 210mm;
-                    min-width: 210mm;
-                    min-height: 297mm;
+                  .live-a4-wrap .report-page.rc-page {
+                    width: 794px;
+                    min-width: 794px;
+                    height: 1123px;
+                    min-height: 1123px;
                     margin: 0 auto 20px auto;
-                    padding: 13mm 14mm 12mm 14mm;
-                    box-shadow: 0 8px 30px rgba(15, 23, 42, 0.16);
+                    padding: 0;
+                    box-shadow: 0 10px 32px rgba(15, 23, 42, 0.18);
                     border-radius: 4px;
                   }
                 `}</style>
@@ -2713,7 +2133,7 @@ export default function ExamManagementPage({
                 <div>
                   <div className="text-sm font-extrabold text-blue-950">학생별 개별 PDF 파일 (ZIP 묶음)</div>
                   <div className="text-xs text-blue-800/80 mt-0.5">
-                    학생마다 따로 A4 2장짜리 PDF(<code>박서안_보고서.pdf</code> 등)를 생성해 ZIP으로 한 번에 받습니다.
+                    학생마다 따로 A4 1장짜리 PDF(<code>박서안_보고서.pdf</code> 등)를 생성해 ZIP으로 한 번에 받습니다.
                   </div>
                 </div>
               </button>
@@ -2729,7 +2149,7 @@ export default function ExamManagementPage({
                 <div>
                   <div className="text-sm font-extrabold text-amber-950">학생별 개별 JPG 이미지 (ZIP 묶음 · 카톡 발송 추천)</div>
                   <div className="text-xs text-amber-900/80 mt-0.5">
-                    학생마다 고화질 이미지(<code>박서안_1p.jpg</code>, <code>2p.jpg</code>)로 저장해 카톡·문자에 바로 보낼 수 있습니다.
+                    학생마다 고화질 이미지(<code>박서안_보고서.jpg</code>)로 저장해 카톡·문자에 바로 보낼 수 있습니다.
                   </div>
                 </div>
               </button>
