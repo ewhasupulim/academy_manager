@@ -66,6 +66,82 @@ const createIsolatedRenderFrame = async (coreStyles) => {
         flex-direction: column;
         position: relative;
       }
+      /* html2canvas CJK webfont baseline optical centering */
+      .rp-cmp-badge,
+      .rp-cmp-pill,
+      .rp-level-pill {
+        padding-top: 0 !important;
+        padding-bottom: 6px !important;
+        line-height: 1 !important;
+      }
+      .rp-unit-table th {
+        padding-top: 4px !important;
+        padding-bottom: 10px !important;
+      }
+      .rp-unit-table td {
+        padding-top: 4px !important;
+        padding-bottom: 9px !important;
+      }
+      .rp-unit-table td.bar-cell {
+        padding-top: 5px !important;
+        padding-bottom: 5px !important;
+      }
+      .rp-cmp-wrong-box {
+        padding-top: 5px !important;
+        padding-bottom: 11px !important;
+      }
+      .rp-retake-notice {
+        padding-top: 6px !important;
+        padding-bottom: 10px !important;
+      }
+      .rp-comment-box {
+        padding-top: 8px !important;
+        padding-bottom: 12px !important;
+      }
+      .rp-plan-box, .rp-cheer-box {
+        padding-top: 12px !important;
+        padding-bottom: 17px !important;
+      }
+      .rp-cmp-card {
+        padding-top: 7px !important;
+        padding-bottom: 13px !important;
+      }
+      .rp-diff-card {
+        padding-top: 7px !important;
+        padding-bottom: 12px !important;
+      }
+      .rp-score-ring {
+        padding-top: 0 !important;
+        padding-bottom: 7px !important;
+      }
+      .rp-grade-bar-head {
+        padding-top: 4px !important;
+        padding-bottom: 10px !important;
+      }
+      .rp-grade-bar-cell {
+        padding-top: 4px !important;
+        padding-bottom: 9px !important;
+      }
+      .rp-dual-tag {
+        position: relative;
+        top: -2px;
+      }
+      .rp-legend .rp-sq {
+        position: relative;
+        top: 2px;
+      }
+      .rp-title-sep {
+        position: relative;
+        top: 2px;
+      }
+      .rp-title-sub {
+        position: relative;
+        top: 1px;
+      }
+      .rp-cmp-badge {
+        position: relative;
+        top: 1px;
+      }
     </style>
   </head><body><div id="render-root"></div></body></html>`);
   doc.close();
