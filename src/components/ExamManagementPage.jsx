@@ -302,8 +302,7 @@ const generateDefaultComments = (record, analysis, examMeta) => {
     ? record.nextPlan.trim()
     : `새 학기 정규 진도와 유형서를 병행하여 단원별 편차를 줄이고, ${gradeInfo.nextTarget}을 안정적으로 달성할 수 있도록 따뜻하고 세심하게 지도하겠습니다.`;
 
-  const teacherNoteSnippet = record.teacherMemo?.trim() ? ` ${record.teacherMemo.trim()}` : '';
-  const cheerComment = `${voc}, ${topTwo.length > 0 ? `${topTwo.map(u => u.unitNo).join('과 ')}에서 보여준` : '시험 끝까지 보여준'} 집중력 정말 멋졌어요! 틀린 문제들은 앞으로 더 크게 성장할 수 있는 소중한 발판이니, 선생님과 함께 하나씩 차근차근 풀어가며 자신감을 키워 봅시다.${teacherNoteSnippet}`;
+  const cheerComment = (record.teacherMemo || '').trim();
 
   const focusAreaSub = weakestUnit.unitName ? weakestUnit.unitName.slice(0, 8) : '핵심 개념';
 
@@ -424,8 +423,7 @@ const generateDefaultCompareComments = (origRec, origAnalysis, retakeRec, retake
     ? (retakeRec.nextPlan || origRec.nextPlan).trim()
     : `새 학기 정규 진도와 유형서를 병행하여 단원별 편차를 줄이고, ${retakeAnalysis.gradeInfo.nextTarget}을 첫 시험부터 안정적으로 달성할 수 있도록 세심하게 지도하겠습니다.`;
 
-  const extraMemo = (retakeRec.teacherMemo || origRec.teacherMemo || '').trim();
-  const cheerComment = `${voc}, 1차 시험에서 아쉬웠던 문제를 포기하지 않고 다시 도전해서 ${cmp.fixedNums.length}문제나 멋지게 고쳐낸 끈기가 정말 대단해요! 스스로 실수를 찾아 고쳐 본 이번 경험이 앞으로 어떤 어려운 문제를 만나도 해낼 수 있는 큰 자신감이 될 거예요.${extraMemo ? ` ${extraMemo}` : ''}`;
+  const cheerComment = (retakeRec.teacherMemo || origRec.teacherMemo || '').trim();
 
   return {
     retakeNotice,
@@ -635,10 +633,11 @@ const buildReportPageHtml = (record, analysis, comments, examMeta) => {
       </ul>
     </div>
 
+    ${(comments.cheerComment || '').trim() ? `
     <div class="rp-cheer-box">
       <div class="rp-comment-head">담당교사 응원 코멘트</div>
-      <div class="rp-comment-body">${escapeHtml(comments.cheerComment)}</div>
-    </div>
+      <div class="rp-comment-body">${escapeHtml(comments.cheerComment.trim())}</div>
+    </div>` : ''}
 
     <div class="rp-footer">
       <span>${escapeHtml(footerLeft)}</span>
@@ -1003,10 +1002,11 @@ const buildCompareReportPageHtml = (origRec, origAnalysis, retakeRec, retakeAnal
       </ul>
     </div>
 
+    ${(comments.cheerComment || '').trim() ? `
     <div class="rp-cheer-box">
       <div class="rp-comment-head">담당교사 응원 코멘트</div>
-      <div class="rp-comment-body">${escapeHtml(comments.cheerComment)}</div>
-    </div>
+      <div class="rp-comment-body">${escapeHtml(comments.cheerComment.trim())}</div>
+    </div>` : ''}
 
     <div class="rp-footer">
       <span>${escapeHtml(footerLeft)}</span>
@@ -2448,10 +2448,22 @@ export default function ExamManagementPage({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">2페이지 · 담당교사 응원 코멘트</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-bold text-slate-600">2페이지 · 담당교사 응원 코멘트 <span className="text-slate-400 font-normal">(비워두면 생략)</span></label>
+                    {(reportComments.cheerComment || '').trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setReportComments({ ...reportComments, cheerComment: '' })}
+                        className="text-[10px] text-rose-600 hover:underline font-bold"
+                      >
+                        비우기
+                      </button>
+                    )}
+                  </div>
                   <textarea
                     rows={3}
-                    value={reportComments.cheerComment}
+                    placeholder="입력하지 않으면 보고서에서 담당교사 응원 코멘트 박스가 빠집니다."
+                    value={reportComments.cheerComment || ''}
                     onChange={e => setReportComments({ ...reportComments, cheerComment: e.target.value })}
                     className="w-full p-2.5 border border-slate-300 rounded-xl text-xs leading-relaxed"
                   />
