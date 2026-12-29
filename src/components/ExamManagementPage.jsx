@@ -820,8 +820,10 @@ const REPORT_CORE_STYLES = `
   }
   .rp-cmp-wrong-box {
     background: #f8fafc; border: 1px solid #e2e8f0;
-    border-radius: 6px; padding: 7px 11px; font-family: 'Noto Sans KR', sans-serif; font-size: 7.6pt; line-height: 1.5; color: #334155;
+    border-radius: 6px; padding: 8px 13px; font-family: 'Noto Sans KR', sans-serif; font-size: 8pt; line-height: 1.3; color: #334155;
+    display: flex; align-items: center; justify-content: space-between;
   }
+  .rp-cmp-wrong-val { font-size: 10.5pt; font-weight: 800; line-height: 1.1; }
   .rp-cmp-wrong-fixed { border-left: 3px solid #3b82f6; }
   .rp-cmp-wrong-repeat { border-left: 3px solid #c92a49; }
   .rp-dual-bar-wrap { display: flex; flex-direction: column; gap: 4px; }
@@ -893,12 +895,12 @@ const buildCompareReportPageHtml = (origRec, origAnalysis, retakeRec, retakeAnal
 
     <div class="rp-cmp-wrong-row">
       <div class="rp-cmp-wrong-box rp-cmp-wrong-fixed">
-        <strong style="color:#2563eb;">재시험에서 바로잡은 문항 (${cmp.fixedNums.length}문항)</strong><br/>
-        <span>${escapeHtml(fixedStr)}</span>
+        <strong style="color:#1e293b;">재시험에서 바로잡은 문항</strong>
+        <span class="rp-cmp-wrong-val" style="color:#2563eb;">${cmp.fixedNums.length}문항</span>
       </div>
       <div class="rp-cmp-wrong-box rp-cmp-wrong-repeat">
-        <strong style="color:#c92a49;">최종 오답 (${retakeAnalysis.wrongArr.length}문항 · 집중 보완)</strong><br/>
-        <span>${escapeHtml(finalWrongStr)}</span>
+        <strong style="color:#1e293b;">최종 오답 <span style="font-weight:500;color:#64748b;font-size:7.4pt;">(집중 보완)</span></strong>
+        <span class="rp-cmp-wrong-val" style="color:#c92a49;">${retakeAnalysis.wrongArr.length}문항</span>
       </div>
     </div>
 
