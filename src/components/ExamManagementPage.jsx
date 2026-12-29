@@ -26,14 +26,21 @@ const DEFAULT_EXAM_META = {
   nextTermTitle: '2027년 1학기',
   durationMin: 80,
   totalQuestions: 60,
-  diffRatioLabel: '30:30:25:15',
+  diffRatioLabel: '30:55:15',
   academyTitle: '이화수풀림수학',
   academyFullName: '이화수풀림수학학원',
   blueprints: DEFAULT_EXAM_BLUEPRINTS
 };
 
 const COURSE_LIST = ['초1-2', '초2-2', '초3-2', '초4-2', '초5-2', '초6-2'];
-const DIFF_ORDER = ['기본', '실력(하)', '실력(중)', '심화(하)'];
+const DIFF_ORDER = ['기본', '실력', '심화'];
+
+const normalizeDifficultyTier = (rawDiff) => {
+  const s = String(rawDiff || '').trim();
+  if (s.includes('심화')) return '심화';
+  if (s.includes('실력')) return '실력';
+  return '기본';
+};
 const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
 
 const SAMPLE_HONG_DOOJUN = {
@@ -152,9 +159,6 @@ const getDiffTheme = (diffName) => {
   if (s.includes('심화')) {
     return { accent: '#c92a49', lbl: '#334155', pct: '#c92a49' };
   }
-  if (s.includes('실력(중)') || s.includes('실력중')) {
-    return { accent: '#e07b16', lbl: '#334155', pct: '#c86d10' };
-  }
   if (s.includes('실력')) {
     return { accent: '#e89c1e', lbl: '#334155', pct: '#d98a16' };
   }
@@ -198,10 +202,11 @@ const analyzeStudentExam = (record, blueprints, courseAvgMap) => {
     if (isCorrect) u.correct += 1;
     else u.wrongNums.push(qNo);
 
-    if (!diffMap.has(diff)) {
-      diffMap.set(diff, { diff, total: 0, correct: 0, wrongNums: [] });
+    const tierDiff = normalizeDifficultyTier(diff);
+    if (!diffMap.has(tierDiff)) {
+      diffMap.set(tierDiff, { diff: tierDiff, total: 0, correct: 0, wrongNums: [] });
     }
-    const dObj = diffMap.get(diff);
+    const dObj = diffMap.get(tierDiff);
     dObj.total += 1;
     if (isCorrect) dObj.correct += 1;
     else dObj.wrongNums.push(qNo);
@@ -226,7 +231,7 @@ const analyzeStudentExam = (record, blueprints, courseAvgMap) => {
   const strongestUnits = sortedByStrongUnit.filter(u => u.pct >= 80);
 
   const sortedByWeakDiff = [...diffs].sort((a, b) => a.pct - b.pct);
-  const weakestDiff = sortedByWeakDiff[0] || { diff: '실력(중)', pct: 0 };
+  const weakestDiff = sortedByWeakDiff[0] || { diff: '실력', pct: 0 };
 
   const courseAvg = record.customCourseAvg !== undefined
     ? record.customCourseAvg
@@ -744,8 +749,8 @@ const REPORT_CORE_STYLES = `
     font-size: 7.4pt; font-weight: 700; white-space: nowrap;
   }
 
-  /* 난이도별 정답률 (깔끔한 흰색 카드 + 상단 컬러 라인 + 컬러 숫자) */
-  .rp-diff-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-bottom: 7px; }
+  /* 난이도별 정답률 (깔끔한 흰색 카드 + 상단 컬러 라인 + 컬러 숫자 · 기본/실력/심화 3단계) */
+  .rp-diff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; margin-bottom: 7px; }
   .rp-diff-card {
     background: #ffffff; border: 1px solid #e2e8f0; border-top: 3.5px solid #3b82f6;
     border-radius: 6px; padding: 10px 8px; text-align: center;
@@ -1098,9 +1103,12 @@ export default function ExamManagementPage({
         if (obj && typeof obj === 'object') parsedBp = { ...DEFAULT_EXAM_BLUEPRINTS, ...obj };
       } catch (_) {}
     }
+    const rawRatio = found.diffRatioLabel;
+    const normalizedRatio = (!rawRatio || rawRatio === '30:30:25:15') ? '30:55:15' : rawRatio;
     return {
       ...DEFAULT_EXAM_META,
       ...found,
+      diffRatioLabel: normalizedRatio,
       blueprints: parsedBp
     };
   }, [exams, selectedExamId]);
@@ -1394,7 +1402,7 @@ export default function ExamManagementPage({
       '연번', '담당교사', '과정', '반', '학생명', '응시일', '틀린 문항 번호',
       '정답수', '오답수', '환산점수', '성취등급', '과정평균대비',
       '1단원(%)', '2단원(%)', '3단원(%)', '4단원(%)', '5단원(%)', '6단원(%)',
-      '기본(%)', '실력(하)(%)', '실력(중)(%)', '심화(하)(%)',
+      '기본(%)', '실력(%)', '심화(%)',
       '최약단원', '취약난이도', '관찰메모'
     ];
     const body = enrichedScores.map((r, idx) => {
