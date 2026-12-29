@@ -100,11 +100,11 @@ const parseWrongNumbersInput = (raw, maxQ = 60) => {
   if (Array.isArray(raw)) {
     return Array.from(new Set(raw.map(n => parseInt(n, 10)).filter(n => n >= 1 && n <= maxQ))).sort((a, b) => a - b);
   }
-  const str = String(raw || '').trim();
+  const str = String(raw ?? '').trim();
   if (!str) return [];
   const nums = [];
-  str.split(/[\s,;/]+/).forEach(tok => {
-    const t = tok.trim();
+  str.split(/[\s,，、;/.·|]+/).forEach(tok => {
+    const t = tok.replace(/번/g, '').trim();
     if (!t) return;
     const rangeMatch = t.match(/^(\d+)\s*[-~]\s*(\d+)$/);
     if (rangeMatch) {
@@ -113,7 +113,7 @@ const parseWrongNumbersInput = (raw, maxQ = 60) => {
       for (let i = Math.min(s, e); i <= Math.max(s, e); i++) {
         if (i >= 1 && i <= maxQ) nums.push(i);
       }
-    } else {
+    } else if (/^\d+$/.test(t)) {
       const n = parseInt(t, 10);
       if (n >= 1 && n <= maxQ) nums.push(n);
     }
@@ -123,21 +123,7 @@ const parseWrongNumbersInput = (raw, maxQ = 60) => {
 
 const formatCompactQuestionNumbers = (nums) => {
   if (!nums || nums.length === 0) return '없음';
-  const sorted = [...nums].sort((a, b) => a - b);
-  const parts = [];
-  let i = 0;
-  while (i < sorted.length) {
-    let j = i;
-    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
-    const runLen = j - i + 1;
-    if (runLen >= 3) {
-      parts.push(`${sorted[i]}~${sorted[j]}`);
-    } else {
-      for (let k = i; k <= j; k++) parts.push(String(sorted[k]));
-    }
-    i = j + 1;
-  }
-  return parts.join(', ');
+  return [...nums].sort((a, b) => a - b).join(', ');
 };
 
 const getGradeInfo = (score) => {
@@ -396,7 +382,7 @@ const generateDefaultCompareComments = (origRec, origAnalysis, retakeRec, retake
 
   const retakeNotice = `본 재시험은 1차 평가에서 단순 연산 실수나 문제 조건을 놓쳐(예: 합을 구해야 하는데 차를 구하는 경우 등) 아쉽게 틀린 문항을 스스로 점검하고 바로잡을 기회를 주기 위해 진행되었습니다. 두 시험 결과를 함께 비교하여 학생의 실제 이해도와 보완이 필요한 핵심 영역을 정확히 안내드립니다.`;
 
-  const overallComment = `${name} 학생은 1차 평가에서 ${origAnalysis.score.toFixed(1)}점(${origAnalysis.correctCount}/${origAnalysis.totalQ}, ${origAnalysis.gradeInfo.code})을 기록한 뒤, 재시험에서 ${retakeAnalysis.score.toFixed(1)}점(${retakeAnalysis.correctCount}/${retakeAnalysis.totalQ}, ${retakeAnalysis.gradeInfo.code})으로 ${deltaTxt}(${gradeFlow})했습니다. 특히 1차 오답 중 ${cmp.fixedNums.length}문항을 스스로 바로잡아 원래 알고 있던 개념을 실수 없이 풀어내는 힘을 확인했습니다.${cmp.repeatedNums.length > 0 ? ` 두 시험에서 공통으로 틀린 ${cmp.repeatedNums.length}문항(${retakeAnalysis.weakestUnit.unitNo} 중심)만 집중 보완하면 ${retakeAnalysis.gradeInfo.nextTarget}에 안정적으로 안착할 수 있습니다.` : ' 모든 취약 문항을 완벽하게 극복해 낸 점이 매우 훌륭합니다.'}`;
+  const overallComment = `${name} 학생은 1차 평가에서 ${origAnalysis.score.toFixed(1)}점(${origAnalysis.correctCount}/${origAnalysis.totalQ}, ${origAnalysis.gradeInfo.code})을 기록한 뒤, 재시험에서 ${retakeAnalysis.score.toFixed(1)}점(${retakeAnalysis.correctCount}/${retakeAnalysis.totalQ}, ${retakeAnalysis.gradeInfo.code})으로 ${deltaTxt}(${gradeFlow})했습니다. 특히 1차 오답 중 ${cmp.fixedNums.length}문항을 스스로 바로잡아 원래 알고 있던 개념을 실수 없이 풀어내는 힘을 확인했습니다.${retakeAnalysis.wrongArr.length > 0 ? ` 최종 오답 ${retakeAnalysis.wrongArr.length}문항(${retakeAnalysis.weakestUnit.unitNo} 중심)만 집중 보완하면 ${retakeAnalysis.gradeInfo.nextTarget}에 안정적으로 안착할 수 있습니다.` : ' 모든 취약 문항을 완벽하게 극복해 낸 점이 매우 훌륭합니다.'}`;
 
   const jumpedUnits = cmp.unitDiffs.filter(u => u.pctDelta >= 15).sort((a, b) => b.pctDelta - a.pctDelta);
   const stillWeakUnits = cmp.unitDiffs.filter(u => u.retakePct < 70).sort((a, b) => a.retakePct - b.retakePct);
@@ -414,14 +400,15 @@ const generateDefaultCompareComments = (origRec, origAnalysis, retakeRec, retake
     unitComment += `재시험 기준 전 단원이 70% 이상의 안정권에 도달하여 다음 학기 진도를 탄탄하게 이어갈 준비가 잘 되어 있습니다.`;
   }
 
-  const repeatedStr = formatCompactQuestionNumbers(cmp.repeatedNums);
+  const finalWrongArr = retakeAnalysis.wrongArr;
+  const finalWrongStr = formatCompactQuestionNumbers(finalWrongArr);
   const planIntro = `1차와 재시험 비교를 통해 '${name} 학생이 실수만 줄여도 충분히 해결하는 영역'과 '개념 재정리가 꼭 필요한 영역'이 명확히 구분되었습니다. 다음 학기에는 아래 3단계 전략으로 지도하겠습니다.`;
-  const planBullet1Title = cmp.repeatedNums.length > 0
-    ? `공통 오답(${cmp.repeatedNums.length}문항) 집중 보완`
+  const planBullet1Title = finalWrongArr.length > 0
+    ? `최종 오답(${finalWrongArr.length}문항) 집중 보완`
     : `${retakeAnalysis.weakestUnit.unitName} 고난도 유형 강화`;
-  const planBullet1Body = cmp.repeatedNums.length > 0
-    ? `1차와 재시험에서 반복된 공통 오답(${repeatedStr}번, ${retakeAnalysis.weakestUnit.unitNo} ${retakeAnalysis.weakestUnit.unitName} 중심)을 유사 변형 문제와 함께 완전히 내 것으로 만들겠습니다.`
-    : `공통 오답이 거의 없을 만큼 기초가 탄탄하므로 ${retakeAnalysis.weakestUnit.unitNo} ${retakeAnalysis.weakestUnit.unitName}의 응용·심화 문항으로 사고력을 확장하겠습니다.`;
+  const planBullet1Body = finalWrongArr.length > 0
+    ? `최종 오답(${finalWrongStr}번, ${retakeAnalysis.weakestUnit.unitNo} ${retakeAnalysis.weakestUnit.unitName} 중심)을 유사 변형 문제와 함께 완전히 내 것으로 만들겠습니다.`
+    : `최종 오답이 없을 만큼 기초가 탄탄하므로 ${retakeAnalysis.weakestUnit.unitNo} ${retakeAnalysis.weakestUnit.unitName}의 응용·심화 문항으로 사고력을 확장하겠습니다.`;
   const planBullet2Title = `단순 연산·문제 조건 실수 제로 루틴`;
   const planBullet2Body = `재시험에서 바로잡은 ${cmp.fixedNums.length}문항처럼 아까운 실수를 줄이기 위해, 문제에서 '구하는 값(합/차·단위·조건)'에 동그라미 표시 후 답안 작성 직전 1회 검산하는 습관을 체화하겠습니다.`;
   const planBullet3Title = `${examMeta.nextTermTitle} 학습 로드맵`;
@@ -862,7 +849,7 @@ const buildCompareReportPageHtml = (origRec, origAnalysis, retakeRec, retakeAnal
     : `${retakeAnalysis.gradeInfo.code} 유지`;
   const avgDiffStr = retakeAnalysis.diffFromAvg > 0 ? `+${retakeAnalysis.diffFromAvg}점` : `${retakeAnalysis.diffFromAvg}점`;
   const fixedStr = cmp.fixedNums.length > 0 ? `${formatCompactQuestionNumbers(cmp.fixedNums)}번` : '없음';
-  const repeatedStr = cmp.repeatedNums.length > 0 ? `${formatCompactQuestionNumbers(cmp.repeatedNums)}번` : '없음 (전 문항 보완 완료)';
+  const finalWrongStr = retakeAnalysis.wrongArr.length > 0 ? `${formatCompactQuestionNumbers(retakeAnalysis.wrongArr)}번` : '없음 (전 문항 정답)';
 
   return `
   <section class="report-page">
@@ -910,8 +897,8 @@ const buildCompareReportPageHtml = (origRec, origAnalysis, retakeRec, retakeAnal
         <span>${escapeHtml(fixedStr)}</span>
       </div>
       <div class="rp-cmp-wrong-box rp-cmp-wrong-repeat">
-        <strong style="color:#c92a49;">1차·재시험 공통 오답 (${cmp.repeatedNums.length}문항 · 집중 보완)</strong><br/>
-        <span>${escapeHtml(repeatedStr)}</span>
+        <strong style="color:#c92a49;">최종 오답 (${retakeAnalysis.wrongArr.length}문항 · 집중 보완)</strong><br/>
+        <span>${escapeHtml(finalWrongStr)}</span>
       </div>
     </div>
 
