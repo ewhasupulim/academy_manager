@@ -462,10 +462,10 @@ const buildReportPageHtml = (record, analysis, comments, examMeta) => {
   const dateLabel = formatExamDateKo(record.examDate);
   const diffStr = analysis.diffFromAvg > 0 ? `+${analysis.diffFromAvg}점` : `${analysis.diffFromAvg}점`;
   const gradeRows = [
-    { code: 'S등급', desc: '90점 이상 (오답 6개 이하)', activeBg: '#eff6ff', activeTxt: '#1d4ed8' },
-    { code: 'A등급', desc: '75~89.9점 (오답 7~15개)', activeBg: '#eff6ff', activeTxt: '#1d4ed8' },
-    { code: 'B등급', desc: '60~74.9점 (오답 16~24개)', activeBg: '#fef9e7', activeTxt: '#b45309' },
-    { code: 'C등급', desc: '59.9점 이하 (오답 25개 이상)', activeBg: '#fdf2f4', activeTxt: '#c92a49' }
+    { code: 'S등급', range: '90점 이상', wrong: '오답 6개 이하', activeBg: '#eff6ff', activeTxt: '#1d4ed8' },
+    { code: 'A등급', range: '75~89.9점', wrong: '오답 7~15개', activeBg: '#eff6ff', activeTxt: '#1d4ed8' },
+    { code: 'B등급', range: '60~74.9점', wrong: '오답 16~24개', activeBg: '#fef9e7', activeTxt: '#b45309' },
+    { code: 'C등급', range: '59.9점 이하', wrong: '오답 25개 이상', activeBg: '#fdf2f4', activeTxt: '#c92a49' }
   ];
 
   const footerLeft = `${examMeta.academyFullName} | 본 보고서는 ${examMeta.shortTitle}(${examMeta.durationMin}분 · ${analysis.totalQ}문항 · 난이도 ${examMeta.diffRatioLabel}) 결과를 바탕으로 작성되었습니다.`;
@@ -478,7 +478,7 @@ const buildReportPageHtml = (record, analysis, comments, examMeta) => {
   <section class="report-page">
     <div class="rp-header">
       <div>
-        <div class="rp-title">${escapeHtml(cleanName)}<span class="rp-title-sep">|</span><span class="rp-title-sub">종합분석</span></div>
+        <div class="rp-title"><span class="rp-title-name">${escapeHtml(cleanName)}</span><span class="rp-title-sep"></span><span class="rp-title-sub">종합분석</span></div>
         <div class="rp-sub">${escapeHtml(subHeader)}</div>
       </div>
       <div class="rp-header-right">
@@ -537,8 +537,9 @@ const buildReportPageHtml = (record, analysis, comments, examMeta) => {
       ${gradeRows.map(gr => {
         const isAct = gr.code === gInfo.code;
         return `
-        <div class="rp-grade-bar-cell" style="${isAct ? `background:${gr.activeBg};color:${gr.activeTxt};font-weight:700;` : ''}">
-          <strong>${escapeHtml(gr.code)}</strong> ${escapeHtml(gr.desc)}
+        <div class="rp-grade-bar-cell" style="${isAct ? `background:${gr.activeBg};color:${gr.activeTxt};` : ''}">
+          <div class="rp-grade-line1"><strong style="${isAct ? `color:${gr.activeTxt};` : ''}">${escapeHtml(gr.code)}</strong> ${escapeHtml(gr.range)}</div>
+          <div class="rp-grade-line2">(${escapeHtml(gr.wrong)})</div>
         </div>
       `;
       }).join('')}
@@ -620,7 +621,7 @@ const buildReportPageHtml = (record, analysis, comments, examMeta) => {
   <section class="report-page">
     <div class="rp-header">
       <div>
-        <div class="rp-title">${escapeHtml(cleanName)}<span class="rp-title-sep">|</span><span class="rp-title-sub">종합분석</span></div>
+        <div class="rp-title"><span class="rp-title-name">${escapeHtml(cleanName)}</span><span class="rp-title-sep"></span><span class="rp-title-sub">종합분석</span></div>
         <div class="rp-sub">${escapeHtml(subHeader)}</div>
       </div>
       <div class="rp-header-right">
@@ -668,26 +669,28 @@ const REPORT_CORE_STYLES = `
     padding-bottom: 10px; margin-bottom: 12px;
     border-bottom: 2px solid #2b4570;
   }
-  .rp-title { font-family: 'Noto Serif KR', serif; font-size: 19pt; font-weight: 900; color: #0f172a; line-height: 1.15; letter-spacing: -0.5px; display: flex; align-items: baseline; }
-  .rp-title-sep { color: #cbd5e1; font-weight: 400; margin: 0 9px; font-size: 15pt; }
-  .rp-title-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 12.5pt; font-weight: 700; color: #334155; }
-  .rp-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 8.4pt; color: #64748b; margin-top: 5px; font-weight: 500; }
+  .rp-title { display: flex; align-items: center; line-height: 1.1; }
+  .rp-title-name { font-family: 'Noto Serif KR', serif; font-size: 19pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px; line-height: 1.1; }
+  .rp-title-sep { display: inline-block; width: 1.5px; height: 17px; background: #cbd5e1; margin: 0 10px; flex-shrink: 0; }
+  .rp-title-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 12.5pt; font-weight: 700; color: #334155; line-height: 1.1; }
+  .rp-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 8.4pt; color: #64748b; margin-top: 6px; font-weight: 500; line-height: 1.3; }
   .rp-header-right { text-align: right; }
-  .rp-academy { font-family: 'Noto Serif KR', serif; font-size: 11pt; font-weight: 900; color: #1b2f52; }
-  .rp-meta { font-family: 'Noto Sans KR', sans-serif; font-size: 7.9pt; color: #64748b; margin-top: 2px; }
+  .rp-academy { font-family: 'Noto Serif KR', serif; font-size: 11pt; font-weight: 900; color: #1b2f52; line-height: 1.2; }
+  .rp-meta { font-family: 'Noto Sans KR', sans-serif; font-size: 7.9pt; color: #64748b; margin-top: 2px; line-height: 1.25; }
 
   .rp-sec-title {
     font-family: 'Noto Serif KR', serif; font-size: 10.6pt; font-weight: 700; color: #1e293b;
-    margin: 10px 0 7px 0; display: flex; align-items: center; gap: 5px;
+    margin: 10px 0 7px 0; display: flex; align-items: center; gap: 5px; line-height: 1.2;
   }
-  .rp-gt { color: #3b82f6; font-family: 'Noto Sans KR', sans-serif; font-weight: 800; }
-  .rp-sec-row { display: flex; justify-content: space-between; align-items: flex-end; margin: 11px 0 6px 0; gap: 8px; }
-  .rp-legend { font-family: 'Noto Sans KR', sans-serif; font-size: 7.5pt; color: #64748b; display: flex; gap: 10px; align-items: center; }
-  .rp-sq { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+  .rp-gt { color: #3b82f6; font-family: 'Noto Sans KR', sans-serif; font-weight: 800; line-height: 1; }
+  .rp-sec-row { display: flex; justify-content: space-between; align-items: center; margin: 11px 0 6px 0; gap: 8px; }
+  .rp-legend { font-family: 'Noto Sans KR', sans-serif; font-size: 7.5pt; color: #64748b; display: flex; gap: 11px; align-items: center; }
+  .rp-legend span { display: inline-flex; align-items: center; gap: 4px; line-height: 1.1; }
+  .rp-sq { display: inline-block; width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }
 
   /* 점수 요약 (좌측 원형 링 + 우측 깔끔한 메트릭) */
   .rp-summary-card {
-    display: grid; grid-template-columns: 128px 1fr; align-items: center;
+    display: grid; grid-template-columns: 124px 1fr; align-items: center;
     background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;
     padding: 12px 16px; margin-bottom: 8px; gap: 14px;
   }
@@ -696,68 +699,81 @@ const REPORT_CORE_STYLES = `
     width: 86px; height: 86px; border-radius: 50%;
     border: 5px solid #3b82f6; background: #ffffff;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding-bottom: 3px;
   }
-  .rp-ring-num { font-family: 'Noto Sans KR', sans-serif; font-size: 17pt; font-weight: 800; line-height: 1.1; letter-spacing: -0.5px; }
-  .rp-ring-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 7pt; color: #64748b; font-weight: 600; margin-top: 2px; }
+  .rp-ring-num { font-family: 'Noto Sans KR', sans-serif; font-size: 16.5pt; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; }
+  .rp-ring-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 7pt; color: #64748b; font-weight: 600; margin-top: 3px; line-height: 1; }
 
-  .rp-metrics-col { display: flex; flex-direction: column; gap: 8px; }
+  .rp-metrics-col { display: flex; flex-direction: column; gap: 9px; }
   .rp-metrics-row { display: grid; text-align: center; align-items: center; }
-  .rp-metrics-top { grid-template-columns: repeat(4, 1fr); padding-bottom: 8px; border-bottom: 1px solid #f1f5f9; }
+  .rp-metrics-top { grid-template-columns: repeat(4, 1fr); padding-bottom: 9px; border-bottom: 1px solid #f1f5f9; }
   .rp-metrics-bottom { grid-template-columns: 1fr 1fr 2fr; }
-  .rp-m-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 7.3pt; color: #94a3b8; font-weight: 500; margin-bottom: 2px; }
-  .rp-m-val { font-family: 'Noto Sans KR', sans-serif; font-size: 11.2pt; font-weight: 800; color: #1e293b; }
-  .rp-m-val-focus { color: #c92a49; font-size: 10.5pt; }
+  .rp-m-item { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 4px; }
+  .rp-m-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 7.3pt; color: #94a3b8; font-weight: 500; margin-bottom: 3px; line-height: 1.1; }
+  .rp-m-val { font-family: 'Noto Sans KR', sans-serif; font-size: 11.2pt; font-weight: 800; color: #1e293b; line-height: 1.2; white-space: nowrap; }
+  .rp-m-val-focus { color: #c92a49; font-size: 10.4pt; white-space: normal; word-break: keep-all; }
 
   /* 가로형 성취 등급 기준 스트립 */
   .rp-grade-bar {
-    display: grid; grid-template-columns: 96px repeat(4, 1fr);
+    display: grid; grid-template-columns: 94px repeat(4, 1fr);
     border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden;
-    margin-bottom: 10px; font-family: 'Noto Sans KR', sans-serif; font-size: 7.2pt; color: #475569;
+    margin-bottom: 10px; font-family: 'Noto Sans KR', sans-serif; color: #475569;
   }
   .rp-grade-bar-head {
-    background: #eef2f7; color: #1e3357; font-weight: 700;
-    display: flex; align-items: center; justify-content: center; padding: 6px 6px;
-    border-right: 1px solid #e2e8f0;
+    background: #eef2f7; color: #1e3357; font-size: 7.6pt; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; padding: 7px 6px;
+    border-right: 1px solid #e2e8f0; line-height: 1.2;
   }
   .rp-grade-bar-cell {
-    padding: 6px 7px; text-align: center; line-height: 1.38; background: #ffffff;
-    border-right: 1px solid #f1f5f9;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 6px 5px; text-align: center; background: #ffffff;
+    border-right: 1px solid #f1f5f9; gap: 2px;
   }
   .rp-grade-bar-cell:last-child { border-right: none; }
-  .rp-grade-bar-cell strong { color: #1e293b; }
+  .rp-grade-line1 { font-size: 7.3pt; line-height: 1.2; white-space: nowrap; }
+  .rp-grade-line1 strong { color: #1e293b; font-weight: 800; }
+  .rp-grade-line2 { font-size: 6.8pt; color: #64748b; line-height: 1.15; white-space: nowrap; }
 
   /* 절제된 뉴트럴 코멘트 박스 */
   .rp-comment-box {
     background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px;
     padding: 10px 14px; margin-bottom: 10px;
   }
-  .rp-comment-head { font-family: 'Noto Sans KR', sans-serif; font-size: 8.5pt; font-weight: 700; color: #1e293b; margin-bottom: 4px; }
+  .rp-comment-head { font-family: 'Noto Sans KR', sans-serif; font-size: 8.5pt; font-weight: 700; color: #1e293b; margin-bottom: 4px; line-height: 1.25; }
   .rp-comment-body { font-family: 'Noto Serif KR', serif; font-size: 8.8pt; line-height: 1.66; color: #334155; word-break: keep-all; white-space: pre-wrap; }
 
   /* 단원별 성취도 표 */
   .rp-unit-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-family: 'Noto Sans KR', sans-serif; font-size: 8.3pt; }
-  .rp-unit-table th { background: #1f365c; color: #ffffff; font-weight: 700; padding: 7px 6px; text-align: center; border: none; }
-  .rp-unit-table td { padding: 7px 8px; border-bottom: 1px solid #edf2f7; color: #334155; }
+  .rp-unit-table th {
+    background: #1f365c; color: #ffffff; font-weight: 700;
+    padding: 6px 6px 8px 6px; text-align: center; vertical-align: middle; border: none; line-height: 1.2;
+  }
+  .rp-unit-table td {
+    padding: 6.5px 8px; border-bottom: 1px solid #edf2f7; color: #334155;
+    vertical-align: middle; line-height: 1.25;
+  }
   .rp-unit-table td.c { text-align: center; }
   .rp-unit-table td.l { text-align: left; }
   .rp-unit-table td.b { font-weight: 700; color: #1e293b; }
-  .rp-unit-table td.bar-cell { padding: 7px 10px; }
+  .rp-unit-table td.bar-cell { padding: 6.5px 10px; vertical-align: middle; }
   .rp-bar-track { width: 100%; height: 7.5px; background: #e8edf3; border-radius: 999px; overflow: hidden; }
   .rp-bar-fill { height: 100%; border-radius: 999px; }
   .rp-level-pill {
-    display: inline-block; padding: 2px 9px; border-radius: 4px;
-    font-size: 7.4pt; font-weight: 700; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 20px; padding: 0 9px 1.5px 9px; border-radius: 4px;
+    font-size: 7.3pt; font-weight: 700; line-height: 1; white-space: nowrap;
   }
 
   /* 난이도별 정답률 (깔끔한 흰색 카드 + 상단 컬러 라인 + 컬러 숫자 · 기본/실력/심화 3단계) */
   .rp-diff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; margin-bottom: 7px; }
   .rp-diff-card {
     background: #ffffff; border: 1px solid #e2e8f0; border-top: 3.5px solid #3b82f6;
-    border-radius: 6px; padding: 10px 8px; text-align: center;
+    border-radius: 6px; padding: 11px 8px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
   }
-  .rp-diff-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 8.2pt; font-weight: 700; color: #334155; }
-  .rp-diff-pct { font-family: 'Noto Sans KR', sans-serif; font-size: 14.5pt; font-weight: 800; color: #1e293b; margin: 4px 0 3px 0; line-height: 1.15; }
-  .rp-diff-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 7.4pt; color: #64748b; }
+  .rp-diff-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 8.3pt; font-weight: 700; color: #334155; line-height: 1.2; }
+  .rp-diff-pct { font-family: 'Noto Sans KR', sans-serif; font-size: 14.8pt; font-weight: 800; color: #1e293b; margin: 5px 0 4px 0; line-height: 1.1; }
+  .rp-diff-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 7.5pt; color: #64748b; line-height: 1.2; }
   .rp-footnote { font-family: 'Noto Sans KR', sans-serif; font-size: 7.3pt; color: #94a3b8; text-align: right; margin-top: 1px; }
 
   /* 2페이지 학습 대책 & 응원 코멘트 (절제된 뉴트럴 톤) */
@@ -778,16 +794,16 @@ const REPORT_CORE_STYLES = `
   .rp-footer {
     margin-top: auto; padding-top: 7px; border-top: 1px solid #e2e8f0;
     display: flex; justify-content: space-between; align-items: center;
-    font-family: 'Noto Sans KR', sans-serif; font-size: 7.4pt; color: #94a3b8;
+    font-family: 'Noto Sans KR', sans-serif; font-size: 7.4pt; color: #94a3b8; line-height: 1.2;
   }
   .rp-page-num { font-weight: 700; color: #475569; }
 
   /* ===== 1차 · 재시험 비교 보고서 전용 스타일 (절제된 컬러감) ===== */
   .rp-cmp-badge {
-    display: inline-block; vertical-align: middle; margin-left: 8px;
-    padding: 2px 8px; border-radius: 4px;
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 22px; margin-left: 9px; padding: 0 9px 1.5px 9px; border-radius: 4px;
     background: #eef2f7; color: #1f365c; border: 1px solid #cbd5e1;
-    font-family: 'Noto Sans KR', sans-serif; font-size: 8pt; font-weight: 700; letter-spacing: 0;
+    font-family: 'Noto Sans KR', sans-serif; font-size: 7.8pt; font-weight: 700; line-height: 1; letter-spacing: 0;
   }
   .rp-retake-notice {
     background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #2b4570;
@@ -801,15 +817,16 @@ const REPORT_CORE_STYLES = `
   .rp-cmp-card {
     background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;
     padding: 10px 11px; text-align: center;
-    display: flex; flex-direction: column; justify-content: center;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
   }
   .rp-cmp-card-delta { background: #f8fafc; }
-  .rp-cmp-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 7.5pt; font-weight: 600; color: #64748b; }
-  .rp-cmp-score { font-family: 'Noto Sans KR', sans-serif; font-size: 17.5pt; font-weight: 800; line-height: 1.15; margin: 3px 0; }
-  .rp-cmp-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 7.3pt; color: #64748b; }
+  .rp-cmp-lbl { font-family: 'Noto Sans KR', sans-serif; font-size: 7.5pt; font-weight: 600; color: #64748b; line-height: 1.2; }
+  .rp-cmp-score { font-family: 'Noto Sans KR', sans-serif; font-size: 17.5pt; font-weight: 800; line-height: 1.1; margin: 4px 0 3px 0; }
+  .rp-cmp-sub { font-family: 'Noto Sans KR', sans-serif; font-size: 7.3pt; color: #64748b; line-height: 1.25; }
   .rp-cmp-pill {
-    display: inline-block; margin: 3px auto 0 auto; padding: 2px 8px; border-radius: 4px;
-    font-family: 'Noto Sans KR', sans-serif; font-size: 7.3pt; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 20px; margin-top: 4px; padding: 0 9px 1.5px 9px; border-radius: 4px;
+    font-family: 'Noto Sans KR', sans-serif; font-size: 7.2pt; font-weight: 700; line-height: 1;
   }
   .rp-cmp-wrong-row {
     display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 9px;
@@ -820,9 +837,9 @@ const REPORT_CORE_STYLES = `
   }
   .rp-cmp-wrong-fixed { border-left: 3px solid #3b82f6; }
   .rp-cmp-wrong-repeat { border-left: 3px solid #c92a49; }
-  .rp-dual-bar-wrap { display: flex; flex-direction: column; gap: 3px; }
-  .rp-dual-bar-row { display: flex; align-items: center; gap: 5px; }
-  .rp-dual-tag { font-size: 6.7pt; font-weight: 700; color: #94a3b8; width: 17px; flex-shrink: 0; }
+  .rp-dual-bar-wrap { display: flex; flex-direction: column; gap: 4px; }
+  .rp-dual-bar-row { display: flex; align-items: center; gap: 6px; }
+  .rp-dual-tag { font-size: 6.8pt; font-weight: 700; color: #94a3b8; width: 18px; text-align: right; flex-shrink: 0; line-height: 1; }
   .rp-dual-track { flex: 1; height: 6.5px; background: #e8edf3; border-radius: 999px; overflow: hidden; }
   .rp-dual-fill { height: 100%; border-radius: 999px; }
 `;
@@ -851,7 +868,7 @@ const buildCompareReportPageHtml = (origRec, origAnalysis, retakeRec, retakeAnal
   <section class="report-page">
     <div class="rp-header">
       <div>
-        <div class="rp-title">${escapeHtml(cleanName)}<span class="rp-title-sep">|</span><span class="rp-title-sub">종합분석</span><span class="rp-cmp-badge">1차 · 재시험 비교</span></div>
+        <div class="rp-title"><span class="rp-title-name">${escapeHtml(cleanName)}</span><span class="rp-title-sep"></span><span class="rp-title-sub">종합분석</span><span class="rp-cmp-badge">1차 · 재시험 비교</span></div>
         <div class="rp-sub">${escapeHtml(subHeader)}</div>
       </div>
       <div class="rp-header-right">
@@ -983,7 +1000,7 @@ const buildCompareReportPageHtml = (origRec, origAnalysis, retakeRec, retakeAnal
   <section class="report-page">
     <div class="rp-header">
       <div>
-        <div class="rp-title">${escapeHtml(cleanName)}<span class="rp-title-sep">|</span><span class="rp-title-sub">종합분석</span><span class="rp-cmp-badge">1차 · 재시험 비교</span></div>
+        <div class="rp-title"><span class="rp-title-name">${escapeHtml(cleanName)}</span><span class="rp-title-sep"></span><span class="rp-title-sub">종합분석</span><span class="rp-cmp-badge">1차 · 재시험 비교</span></div>
         <div class="rp-sub">${escapeHtml(subHeader)}</div>
       </div>
       <div class="rp-header-right">
