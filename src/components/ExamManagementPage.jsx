@@ -24,6 +24,12 @@ const GDRIVE_TEMPLATE_FILE_ID = '1KL6CfU10XtZIHPWy84PVS-QF74KTUux1y4HCLbLmiOk';
 const GDRIVE_TEMPLATE_COPY_URL = `https://docs.google.com/spreadsheets/d/${GDRIVE_TEMPLATE_FILE_ID}/copy`;
 const GDRIVE_TEMPLATE_EDIT_URL = `https://docs.google.com/spreadsheets/d/${GDRIVE_TEMPLATE_FILE_ID}/edit`;
 
+const getDefaultCommonIntro = (examMeta) =>
+  `이번 ${examMeta?.title || '2026학년도 하반기 성취도 평가'}는 정확한 수준 파악과 변별력 확보를 위해 심화 문제(15%)까지 포함되어 체감 난이도가 높게 출제되었습니다.`;
+
+const DEFAULT_COMMON_RETAKE_INTRO =
+  '본 재시험은 1차 평가에서 단순 연산 실수나 문제 조건을 놓쳐(합·차 혼동 등) 아쉽게 틀린 문항을 스스로 바로잡을 기회를 주기 위해 진행되었습니다.';
+
 const DEFAULT_EXAM_ID = '2026_h2_60q';
 const DEFAULT_EXAM_META = {
   id: DEFAULT_EXAM_ID,
@@ -36,6 +42,9 @@ const DEFAULT_EXAM_META = {
   academyTitle: '이화수풀림수학보습학원',
   academyFullName: '이화수풀림수학보습학원',
   academyAddress: '경기도 부천시 범박동 현대리치모아 6층 612호',
+  commonIntro: '이번 2026학년도 하반기 성취도 평가는 정확한 수준 파악과 변별력 확보를 위해 심화 문제(15%)까지 포함되어 체감 난이도가 높게 출제되었습니다.',
+  commonRetakeIntro: DEFAULT_COMMON_RETAKE_INTRO,
+  commonClosing: '',
   blueprints: DEFAULT_EXAM_BLUEPRINTS
 };
 
@@ -319,15 +328,24 @@ const generateDefaultComments = (record, analysis, examMeta) => {
     ? `유형 복습 + ${shortenUnitName(weakestUnit.unitName)} 집중`
     : '기초 개념 + 연산 정확도';
 
-  const overallComment = `이번 ${examMeta.title}는 정확한 수준 파악과 변별력 확보를 위해 심화 문제(15%)까지 포함되어 체감 난이도가 높게 출제되었습니다. ${name} 학생은 총 ${totalQ}문항 중 ${correctCount}문항을 해결하며 ${score.toFixed(1)}점(${gradeInfo.code})을 기록했고, ${avgPhrase}`;
+  const commonIntro = examMeta?.commonIntro !== undefined
+    ? String(examMeta.commonIntro).trim()
+    : getDefaultCommonIntro(examMeta);
+  const commonClosing = String(examMeta?.commonClosing || '').trim();
+
+  const overallComment = [
+    commonIntro,
+    `${name} 학생은 총 ${totalQ}문항 중 ${correctCount}문항을 해결하며 ${score.toFixed(1)}점(${gradeInfo.code})을 기록했고, ${avgPhrase}`
+  ].filter(Boolean).join(' ');
 
   const unitComment = wrongCount > 0
     ? `오답 ${wrongCount}문항을 살펴보면 개념 전체의 부족보다는 ${weakNames}의 세부 조건을 놓치거나 풀이 마지막 단계에서 발생한 실수가 중심입니다. 앞으로 문제를 풀 때 구하는 값(합/차·단위·조건)에 밑줄을 긋고, 답안 작성 직전 1회 검산하는 습관을 꾸준히 훈련하겠습니다.`
     : `전 문항을 실수 없이 완벽하게 해결하며 초등 교과 핵심 개념과 응용력이 매우 탄탄하게 완성되어 있음을 보여주었습니다.`;
 
-  const planBody = record.nextPlan?.trim()
+  const basePlanBody = record.nextPlan?.trim()
     ? record.nextPlan.trim()
     : `다가오는 ${examMeta.nextTermTitle} 정규 진도 과정에서는 핵심 개념과 유형서를 균형 있게 병행하면서 ${weakestUnit.unitNo}·${secondWeakUnit ? secondWeakUnit.unitNo : ''} 취약 유형의 유사 변형 문제를 함께 다질 예정입니다. 한 학기 동안 성실히 따라와 준 ${name} 학생을 칭찬하며, 다음 평가에서는 ${gradeInfo.nextTarget}에 안정적으로 도전할 수 있도록 세심하게 지도하겠습니다.`.replace('· 취약', ' 취약');
+  const planBody = [basePlanBody, commonClosing].filter(Boolean).join(' ');
 
   const cheerComment = (record.teacherMemo || '').trim();
 
@@ -442,7 +460,19 @@ const generateDefaultCompareComments = (origRec, origAnalysis, retakeRec, retake
     ? `정규진도 + ${shortenUnitName(retakeAnalysis.weakestUnit.unitName)} 보완`
     : `유형 복습 + ${shortenUnitName(retakeAnalysis.weakestUnit.unitName)} 집중`;
 
-  const overallComment = `본 재시험은 1차 평가에서 단순 연산 실수나 문제 조건을 놓쳐(합·차 혼동 등) 아쉽게 틀린 문항을 스스로 바로잡을 기회를 주기 위해 진행되었습니다. ${name} 학생은 이번 평가에서 1차 ${origAnalysis.score.toFixed(1)}점(${origAnalysis.gradeInfo.code})에서 재시험 ${retakeAnalysis.score.toFixed(1)}점(${retakeAnalysis.gradeInfo.code})으로 ${deltaTxt}하며 1차 오답 중 ${cmp.fixedNums.length}문항을 스스로 해결했고, ${course} 학년 평균(${retakeAnalysis.courseAvg}점)을 ${avgDiffStr} 보여주었습니다.`;
+  const commonIntro = examMeta?.commonIntro !== undefined
+    ? String(examMeta.commonIntro).trim()
+    : getDefaultCommonIntro(examMeta);
+  const commonRetakeIntro = examMeta?.commonRetakeIntro !== undefined
+    ? String(examMeta.commonRetakeIntro).trim()
+    : DEFAULT_COMMON_RETAKE_INTRO;
+  const commonClosing = String(examMeta?.commonClosing || '').trim();
+
+  const overallComment = [
+    commonIntro,
+    commonRetakeIntro,
+    `${name} 학생은 이번 평가에서 1차 ${origAnalysis.score.toFixed(1)}점(${origAnalysis.gradeInfo.code})에서 재시험 ${retakeAnalysis.score.toFixed(1)}점(${retakeAnalysis.gradeInfo.code})으로 ${deltaTxt}하며 1차 오답 중 ${cmp.fixedNums.length}문항을 스스로 해결했고, ${course} 학년 평균(${retakeAnalysis.courseAvg}점)을 ${avgDiffStr} 보여주었습니다.`
+  ].filter(Boolean).join(' ');
 
   const finalWrongCount = retakeAnalysis.wrongArr.length;
   const unitComment = finalWrongCount > 0
@@ -450,9 +480,10 @@ const generateDefaultCompareComments = (origRec, origAnalysis, retakeRec, retake
     : `최종 오답 없이 전 문항을 완벽하게 해결하며 원래 알고 있던 개념을 실수 없이 풀어내는 탄탄한 실력을 확인했습니다. 앞으로도 꼼꼼한 검산 습관을 유지하며 심화 사고력을 확장해 나가겠습니다.`;
 
   const weakShortNos = weakTargets.map(u => u.unitNo).join('·');
-  const planBody = (retakeRec.nextPlan || origRec.nextPlan || '').trim()
+  const basePlanBody = (retakeRec.nextPlan || origRec.nextPlan || '').trim()
     ? (retakeRec.nextPlan || origRec.nextPlan).trim()
     : `다가오는 ${examMeta.nextTermTitle} 정규 진도 과정에서는 새 학기 핵심 개념과 유형서를 균형 있게 병행하면서 ${weakShortNos} 유사 변형 문제를 함께 다질 예정입니다. 한 학기 동안 끝까지 포기하지 않고 재시험에서 멋진 도약을 보여준 ${name} 학생을 칭찬하며, 다음 평가에서는 첫 시험부터 안정적인 ${retakeAnalysis.gradeInfo.nextTarget}에 도전할 수 있도록 세심하게 지도하겠습니다.`;
+  const planBody = [basePlanBody, commonClosing].filter(Boolean).join(' ');
 
   const cheerComment = (retakeRec.teacherMemo || origRec.teacherMemo || '').trim();
 
@@ -495,6 +526,15 @@ export default function ExamManagementPage({
   const [showNewExamModal, setShowNewExamModal] = useState(false);
   const [newExamTitle, setNewExamTitle] = useState('');
   const [newExamNextTerm, setNewExamNextTerm] = useState('2027년 2학기');
+
+  const [showCommonCommentModal, setShowCommonCommentModal] = useState(false);
+  const [commonCommentForm, setCommonCommentForm] = useState({
+    commonIntro: '',
+    commonRetakeIntro: '',
+    commonClosing: '',
+    resetSavedOverrides: false
+  });
+  const [savingCommonComments, setSavingCommonComments] = useState(false);
 
   const [editingRecord, setEditingRecord] = useState(null);
   const [wrongInputText, setWrongInputText] = useState('');
@@ -543,9 +583,13 @@ export default function ExamManagementPage({
     }
     const rawRatio = found.diffRatioLabel;
     const normalizedRatio = (!rawRatio || rawRatio === '30:30:25:15') ? '30:55:15' : rawRatio;
+    const mergedTitle = found.title || DEFAULT_EXAM_META.title;
     return {
       ...DEFAULT_EXAM_META,
       ...found,
+      commonIntro: found.commonIntro !== undefined ? found.commonIntro : getDefaultCommonIntro({ title: mergedTitle }),
+      commonRetakeIntro: found.commonRetakeIntro !== undefined ? found.commonRetakeIntro : DEFAULT_COMMON_RETAKE_INTRO,
+      commonClosing: found.commonClosing !== undefined ? found.commonClosing : '',
       diffRatioLabel: normalizedRatio,
       blueprints: parsedBp
     };
@@ -1178,6 +1222,60 @@ export default function ExamManagementPage({
     openPrintWindowForHtml(pagesHtml, `${currentExam.shortTitle}_재시험비교보고서_일괄_${retakePairing.pairs.length}명`);
   };
 
+  const openCommonCommentModal = () => {
+    setCommonCommentForm({
+      commonIntro: currentExam.commonIntro !== undefined ? currentExam.commonIntro : getDefaultCommonIntro(currentExam),
+      commonRetakeIntro: currentExam.commonRetakeIntro !== undefined ? currentExam.commonRetakeIntro : DEFAULT_COMMON_RETAKE_INTRO,
+      commonClosing: currentExam.commonClosing || '',
+      resetSavedOverrides: false
+    });
+    setShowCommonCommentModal(true);
+  };
+
+  const handleSaveCommonComments = async (e) => {
+    e.preventDefault();
+    setSavingCommonComments(true);
+    try {
+      const payload = {
+        id: currentExam.id,
+        title: currentExam.title,
+        shortTitle: currentExam.shortTitle,
+        nextTermTitle: currentExam.nextTermTitle,
+        commonIntro: commonCommentForm.commonIntro.trim(),
+        commonRetakeIntro: commonCommentForm.commonRetakeIntro.trim(),
+        commonClosing: commonCommentForm.commonClosing.trim(),
+        commonCommentsUpdatedAt: Date.now()
+      };
+      await setDoc(doc(db, EXAMS_COLLECTION, currentExam.id), payload, { merge: true });
+
+      if (commonCommentForm.resetSavedOverrides) {
+        const editedDocs = examScores.filter(s => s.savedComments || s.savedCompareComments);
+        const chunkSize = 400;
+        for (let i = 0; i < editedDocs.length; i += chunkSize) {
+          const batch = writeBatch(db);
+          editedDocs.slice(i, i + chunkSize).forEach(rec => {
+            batch.set(doc(db, EXAM_SCORES_COLLECTION, rec.id), {
+              savedComments: null,
+              savedCompareComments: null
+            }, { merge: true });
+          });
+          await batch.commit();
+        }
+      }
+
+      setShowCommonCommentModal(false);
+      showToast(
+        commonCommentForm.resetSavedOverrides
+          ? '공통 코멘트가 저장되어 개별 편집된 학생을 포함한 모든 보고서에 일괄 반영되었습니다!'
+          : '공통 코멘트가 저장되었습니다. 모든 보고서에 즉시 반영됩니다!'
+      );
+    } catch (err) {
+      alert('공통 코멘트 저장 중 오류가 발생했습니다.\n' + err.message);
+    } finally {
+      setSavingCommonComments(false);
+    }
+  };
+
   const handlePrintBatchReports = () => {
     if (filteredScores.length === 0) {
       alert('출력할 학생이 없습니다.');
@@ -1235,6 +1333,14 @@ export default function ExamManagementPage({
               className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold border border-white/20"
             >
               + 새 시험회차
+            </button>
+            <button
+              type="button"
+              onClick={openCommonCommentModal}
+              className="px-3 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
+              title="모든 학생 보고서에 들어가는 공통 문구를 한 번에 수정"
+            >
+              <Edit3 className="w-3.5 h-3.5" />공통 코멘트 설정
             </button>
             <button
               type="button"
@@ -1633,6 +1739,117 @@ export default function ExamManagementPage({
           </div>
         )}
       </div>
+
+      {/* ================= 공통 코멘트 일괄 설정 모달 ================= */}
+      {showCommonCommentModal && (() => {
+        const editedCount = examScores.filter(s => s.savedComments || s.savedCompareComments).length;
+        return (
+          <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" onClick={() => setShowCommonCommentModal(false)}>
+            <div className="bg-white rounded-2xl max-w-xl w-full p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-1.5">
+                    <Edit3 className="w-4 h-4 text-sky-600" />
+                    모든 보고서 공통 코멘트 일괄 설정
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    여기서 수정하면 <strong>[{currentExam.title}]</strong>의 모든 단독·비교 보고서에 한 번에 적용됩니다.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setShowCommonCommentModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveCommonComments} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                    1. 공통 도입 문구 <span className="text-sky-600 font-bold">(단독 · 1차/재시험 비교 보고서 모두 적용)</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="비워두면 도입 문구 없이 바로 학생 점수 총평으로 시작합니다."
+                    value={commonCommentForm.commonIntro}
+                    onChange={e => setCommonCommentForm({ ...commonCommentForm, commonIntro: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-xs leading-relaxed focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                    2. 재시험 진행 취지 안내 <span className="text-violet-600 font-bold">(1차·재시험 비교 보고서 전용)</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="비워두면 재시험 취지 안내 문구를 생략합니다."
+                    value={commonCommentForm.commonRetakeIntro}
+                    onChange={e => setCommonCommentForm({ ...commonCommentForm, commonRetakeIntro: e.target.value })}
+                    className="w-full p-2.5 border border-violet-200 bg-violet-50/30 rounded-xl text-xs leading-relaxed focus:outline-none focus:border-violet-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                    3. 공통 마무리 / 추가 안내 문구 <span className="text-slate-400 font-normal">(선택 · 모든 보고서 3단락 끝에 추가)</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="예: 1월 겨울방학 특강 및 개별 학습 상담 일정은 별도 안내드리겠습니다. (비워두면 생략)"
+                    value={commonCommentForm.commonClosing}
+                    onChange={e => setCommonCommentForm({ ...commonCommentForm, commonClosing: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-xs leading-relaxed focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                {editedCount > 0 && (
+                  <label className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={commonCommentForm.resetSavedOverrides}
+                      onChange={e => setCommonCommentForm({ ...commonCommentForm, resetSavedOverrides: e.target.checked })}
+                      className="mt-0.5 rounded"
+                    />
+                    <span className="text-xs text-amber-950 leading-relaxed">
+                      이미 개별 편집·저장된 학생(<strong>{editedCount}건</strong>)의 보고서도 새 공통 문구로 일괄 초기화하여 적용합니다.
+                    </span>
+                  </label>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setCommonCommentForm(prev => ({
+                      ...prev,
+                      commonIntro: getDefaultCommonIntro(currentExam),
+                      commonRetakeIntro: DEFAULT_COMMON_RETAKE_INTRO,
+                      commonClosing: ''
+                    }))}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                  >
+                    기본 문구 복원
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCommonCommentModal(false)}
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingCommonComments}
+                      className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-extrabold"
+                    >
+                      {savingCommonComments ? '저장 중...' : '모든 보고서에 저장·적용'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ================= 새 시험 회차 생성 모달 ================= */}
       {showNewExamModal && (
