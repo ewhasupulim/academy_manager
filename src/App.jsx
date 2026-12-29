@@ -1020,6 +1020,8 @@ export default function App() {
   const [regStudentTeacher, setRegStudentTeacher] = useState('');
   const [regStudentClass, setRegStudentClass] = useState('');
   const [regStudentBirthDate, setRegStudentBirthDate] = useState('');
+  const [regStudentPhone, setRegStudentPhone] = useState('');
+  const [regStudentMemo, setRegStudentMemo] = useState('');
 
   const [logEntryMode, setLogEntryMode] = useState('batch');
   const [showLogInputForm, setShowLogInputForm] = useState(true);
@@ -1598,14 +1600,22 @@ export default function App() {
     const docId = `${target.studentName}_${target.grade}`;
 
     try {
+      const existing = studentTeachers[docId] || {};
+      const incomingNote = (target.note || '').trim();
+      const mergedMemo = existing.memo && incomingNote && !existing.memo.includes(incomingNote)
+        ? `${existing.memo}\n${incomingNote}`
+        : (incomingNote || existing.memo || '');
       const batch = writeBatch(db);
       batch.set(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
         studentName: target.studentName,
         grade: target.grade,
-        school: target.school || '',
-        parentPhone: target.parentPhone || '',
+        school: target.school || existing.school || '',
+        parentPhone: (target.parentPhone || '').trim() || existing.parentPhone || '',
+        memo: mergedMemo,
         teacher: enrollTeacher || '',
         classTime: enrollClass.trim() || '',
+        status: 'active',
+        createdAt: existing.createdAt || Date.now(),
         updatedAt: Date.now()
       }, { merge: true });
       batch.delete(doc(db, WAITLIST_COLLECTION, target.id));
@@ -2690,6 +2700,8 @@ export default function App() {
       teacher: regStudentTeacher || '',
       classTime: regStudentClass.trim() || '',
       birthDate: regStudentBirthDate.trim() || '',
+      parentPhone: regStudentPhone.trim() || '',
+      memo: regStudentMemo.trim() || '',
       status: 'active',
       createdAt: Date.now(),
       updatedAt: Date.now()
@@ -2697,6 +2709,8 @@ export default function App() {
     setRegStudentName('');
     setRegStudentSchool('');
     setRegStudentBirthDate('');
+    setRegStudentPhone('');
+    setRegStudentMemo('');
     showToast(`신규 학생 ${cleanName}(${regStudentGrade})이 등록되었습니다.`);
   };
 
@@ -2721,6 +2735,7 @@ export default function App() {
       classTime: existing.classTime ?? stu.classTime ?? '',
       school: existing.school ?? stu.school ?? '',
       birthDate: existing.birthDate ?? stu.birthDate ?? '',
+      parentPhone: existing.parentPhone ?? stu.parentPhone ?? '',
       memo: existing.memo ?? stu.memo ?? '',
       status: 'paused',
       pauseDate: pauseDateInput || getTodayStr(),
@@ -2864,6 +2879,21 @@ export default function App() {
       updatedAt: Date.now()
     }, { merge: true });
     showToast(trimmed ? `${studentName}(${grade}) 메모가 저장되었습니다.` : `${studentName}(${grade}) 메모가 삭제되었습니다.`);
+  };
+
+  const handleUpdateStudentParentPhone = async (studentName, grade, newPhoneVal) => {
+    if (!currentUser) return;
+    const docId = `${studentName}_${grade}`;
+    const trimmed = newPhoneVal.trim();
+    await setDoc(doc(db, STUDENT_TEACHER_COLLECTION, docId), {
+      studentName,
+      grade,
+      parentPhone: trimmed,
+      teacher: studentTeachers[docId]?.teacher || '',
+      classTime: studentTeachers[docId]?.classTime || '',
+      updatedAt: Date.now()
+    }, { merge: true });
+    showToast(trimmed ? `${studentName}(${grade}) 학부모 연락처가 저장되었습니다.` : `${studentName}(${grade}) 학부모 연락처가 삭제되었습니다.`);
   };
 
   const handleBulkAssignPaste = async () => {
@@ -3684,7 +3714,7 @@ export default function App() {
   const filteredAssignStudents = useMemo(() => {
     const list = allRosterStudents.filter(stu => {
       if (gradeFilter !== '전체' && stu.grade !== gradeFilter) return false;
-      if (searchQuery && !stu.studentName.includes(searchQuery) && !(stu.school || '').includes(searchQuery) && !(stu.memo || '').includes(searchQuery)) return false;
+      if (searchQuery && !stu.studentName.includes(searchQuery) && !(stu.school || '').includes(searchQuery) && !(stu.parentPhone || '').includes(searchQuery) && !(stu.memo || '').includes(searchQuery)) return false;
       if (assignTeacherFilter === '미배정' && stu.assignedTeacher) return false;
       if (assignTeacherFilter !== '전체' && assignTeacherFilter !== '미배정' && stu.assignedTeacher !== assignTeacherFilter) return false;
       const stuSchool = (stu.school || '').trim();
@@ -3704,7 +3734,7 @@ export default function App() {
     }
     const sorted = sortRosterList(targetList, assignSortBy);
 
-    const header = ['번호', '학생이름', '학교', '학년', '담당교사', '수업반', '생년월일', '메모'];
+    const header = ['번호', '학생이름', '학교', '학년', '담당교사', '수업반', '학부모연락처', '생년월일', '메모'];
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = sorted.map((stu, idx) => [
       idx + 1,
@@ -3713,6 +3743,7 @@ export default function App() {
       stu.grade || '',
       stu.assignedTeacher || '미배정',
       stu.classTime || '',
+      stu.parentPhone || '',
       stu.birthDate || '',
       stu.memo || ''
     ].map(esc).join(','));
@@ -8553,6 +8584,20 @@ export default function App() {
                   >
                     + 신규 등록
                   </button>
+                  <input
+                    type="text"
+                    placeholder="학부모 연락처 (예: 010-1234-5678)"
+                    value={regStudentPhone}
+                    onChange={(e) => setRegStudentPhone(e.target.value)}
+                    className="sm:col-span-4 px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600"
+                  />
+                  <input
+                    type="text"
+                    placeholder="학생 메모 / 특이사항 (선택)"
+                    value={regStudentMemo}
+                    onChange={(e) => setRegStudentMemo(e.target.value)}
+                    className="sm:col-span-8 px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600"
+                  />
                 </div>
               </form>
             )}
@@ -8696,7 +8741,7 @@ export default function App() {
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    placeholder="학생 이름, 학교명 또는 메모로 검색..."
+                    placeholder="학생 이름, 학교명, 연락처 또는 메모로 검색..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
@@ -8831,7 +8876,23 @@ export default function App() {
                       )}
                     </div>
 
-                    <div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1.5 px-2 py-1 bg-white/90 border border-slate-200 rounded-lg focus-within:bg-white focus-within:border-indigo-500">
+                        <span className="text-[11px] font-bold text-slate-400 shrink-0">📞 연락</span>
+                        <input
+                          type="text"
+                          key={`phone_${stu.key}_${stu.parentPhone}`}
+                          defaultValue={stu.parentPhone || ''}
+                          placeholder="학부모 연락처"
+                          onBlur={(e) => {
+                            if (e.target.value.trim() !== (stu.parentPhone || '')) {
+                              handleUpdateStudentParentPhone(stu.studentName, stu.grade, e.target.value);
+                            }
+                          }}
+                          onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+                          className="w-full text-xs font-semibold text-slate-800 bg-transparent focus:outline-none"
+                        />
+                      </div>
                       <div className="flex items-center gap-1.5 px-2 py-1 bg-white/90 border border-slate-200 rounded-lg focus-within:bg-white focus-within:border-indigo-500">
                         <span className="text-[11px] font-bold text-slate-400 shrink-0">🎂 생일</span>
                         <input
