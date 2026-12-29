@@ -1062,7 +1062,7 @@ export default function App() {
 
   const [assignTeacherFilter, setAssignTeacherFilter] = useState('전체');
   const [assignSchoolFilter, setAssignSchoolFilter] = useState('전체');
-  const [assignSortBy, setAssignSortBy] = useState('grade');
+  const [assignSortBy, setAssignSortBy] = useState('name');
   const [assignPasteText, setAssignPasteText] = useState('');
   const [rosterStatusTab, setRosterStatusTab] = useState('active'); // 'active' | 'paused'
   const [pausedSearchQuery, setPausedSearchQuery] = useState('');
@@ -2365,8 +2365,29 @@ export default function App() {
       }
     });
 
+    const earliestTsByKey = {};
+    const recordTs = (key, ts) => {
+      if (!ts || Number.isNaN(ts)) return;
+      if (!earliestTsByKey[key] || ts < earliestTsByKey[key]) earliestTsByKey[key] = ts;
+    };
+    const parseDateTs = (d) => {
+      if (!d) return 0;
+      const t = Date.parse(String(d).slice(0, 10));
+      return Number.isNaN(t) ? 0 : t;
+    };
+    records.forEach(r => {
+      const key = `${r.studentName}_${r.grade}`;
+      recordTs(key, r.createdAt || parseDateTs(r.date));
+    });
+    dailyLogs.forEach(l => {
+      if (!l.studentName) return;
+      const key = `${l.studentName}_${l.grade || '미지정'}`;
+      recordTs(key, l.createdAt || parseDateTs(l.date));
+    });
+
     const buildEntry = (key, studentName, grade, fallbackClass = '') => {
       const st = studentTeachers[key] || {};
+      const registeredAt = st.createdAt || earliestTsByKey[key] || st.updatedAt || 0;
       return {
         key,
         studentName,
@@ -2381,7 +2402,8 @@ export default function App() {
         pauseDate: st.pauseDate || '',
         expectedReturnDate: st.expectedReturnDate || '',
         pauseReason: st.pauseReason || '',
-        pausedAt: st.pausedAt || 0
+        pausedAt: st.pausedAt || 0,
+        registeredAt
       };
     };
 
@@ -2668,6 +2690,7 @@ export default function App() {
       classTime: regStudentClass.trim() || '',
       birthDate: regStudentBirthDate.trim() || '',
       status: 'active',
+      createdAt: Date.now(),
       updatedAt: Date.now()
     });
     setRegStudentName('');
@@ -3610,6 +3633,37 @@ export default function App() {
     return list;
   }, [allRosterStudents]);
 
+  const sortRosterList = (list, sortMode) => {
+    const arr = [...list];
+    if (sortMode === 'name') {
+      return arr.sort((a, b) =>
+        (a.studentName || '').localeCompare(b.studentName || '', 'ko') ||
+        (a.grade || '').localeCompare(b.grade || '', 'ko')
+      );
+    }
+    if (sortMode === 'registered') {
+      return arr.sort((a, b) =>
+        (b.registeredAt || 0) - (a.registeredAt || 0) ||
+        (a.studentName || '').localeCompare(b.studentName || '', 'ko')
+      );
+    }
+    if (sortMode === 'school') {
+      return arr.sort((a, b) => {
+        const schA = (a.school || '').trim();
+        const schB = (b.school || '').trim();
+        if (!schA && schB) return 1;
+        if (schA && !schB) return -1;
+        const schCmp = schA.localeCompare(schB, 'ko');
+        if (schCmp !== 0) return schCmp;
+        return (a.grade || '').localeCompare(b.grade || '', 'ko') || (a.studentName || '').localeCompare(b.studentName || '', 'ko');
+      });
+    }
+    return arr.sort((a, b) =>
+      (a.grade || '').localeCompare(b.grade || '', 'ko') ||
+      (a.studentName || '').localeCompare(b.studentName || '', 'ko')
+    );
+  };
+
   const filteredAssignStudents = useMemo(() => {
     const list = allRosterStudents.filter(stu => {
       if (gradeFilter !== '전체' && stu.grade !== gradeFilter) return false;
@@ -3622,18 +3676,7 @@ export default function App() {
       return true;
     });
 
-    if (assignSortBy === 'school') {
-      return [...list].sort((a, b) => {
-        const schA = (a.school || '').trim();
-        const schB = (b.school || '').trim();
-        if (!schA && schB) return 1;
-        if (schA && !schB) return -1;
-        const schCmp = schA.localeCompare(schB, 'ko');
-        if (schCmp !== 0) return schCmp;
-        return a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName, 'ko');
-      });
-    }
-    return list;
+    return sortRosterList(list, assignSortBy);
   }, [allRosterStudents, gradeFilter, searchQuery, assignTeacherFilter, assignSchoolFilter, assignSortBy]);
 
   const handleDownloadRosterExcel = (exportAll = false) => {
@@ -3642,17 +3685,7 @@ export default function App() {
       alert('다운로드할 학생 명단이 없습니다.');
       return;
     }
-    const sorted = assignSortBy === 'school'
-      ? [...targetList].sort((a, b) => {
-          const schA = (a.school || '').trim();
-          const schB = (b.school || '').trim();
-          if (!schA && schB) return 1;
-          if (schA && !schB) return -1;
-          const schCmp = schA.localeCompare(schB, 'ko');
-          if (schCmp !== 0) return schCmp;
-          return a.grade.localeCompare(b.grade) || a.studentName.localeCompare(b.studentName, 'ko');
-        })
-      : [...targetList];
+    const sorted = sortRosterList(targetList, assignSortBy);
 
     const header = ['번호', '학생이름', '학교', '학년', '담당교사', '수업반', '생년월일'];
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -8520,7 +8553,25 @@ export default function App() {
                   )}
                 </h2>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                  <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setAssignSortBy('name')}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                        assignSortBy === 'name' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      가나다순
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssignSortBy('registered')}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                        assignSortBy === 'registered' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      등록일순
+                    </button>
                     <button
                       type="button"
                       onClick={() => setAssignSortBy('grade')}
@@ -8528,7 +8579,7 @@ export default function App() {
                         assignSortBy === 'grade' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      학년·이름순
+                      학년순
                     </button>
                     <button
                       type="button"
@@ -8537,7 +8588,7 @@ export default function App() {
                         assignSortBy === 'school' ? 'bg-sky-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      학교별 정렬
+                      학교별
                     </button>
                   </div>
                   <button
