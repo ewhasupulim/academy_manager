@@ -10,7 +10,8 @@ export const DEFAULT_SIBLING_GROUPS = [
   ['김경아', '김서은'],
   ['오하람', '오하율'],
   ['정연우', '정현우'],
-  ['김민정', '김민지']
+  ['김민정', '김민지'],
+  ['박채솔', '박채송']
 ];
 
 export const STYLE_LABELS = ['문체 A', '문체 B', '문체 C', '문체 D'];

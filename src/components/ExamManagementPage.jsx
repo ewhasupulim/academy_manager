@@ -1834,13 +1834,13 @@ export default function ExamManagementPage({
                 type="button"
                 disabled={savingSiblings}
                 onClick={() => {
-                  if (window.confirm('기본 등록된 형제자매 12쌍 목록으로 복원하시겠습니까?')) {
-                    persistSiblingGroups(DEFAULT_SIBLING_GROUPS, '기본 형제자매 목록(12쌍)이 복원되었습니다.');
+                  if (window.confirm(`기본 등록된 형제자매 ${DEFAULT_SIBLING_GROUPS.length}쌍 목록으로 복원하시겠습니까?`)) {
+                    persistSiblingGroups(DEFAULT_SIBLING_GROUPS, `기본 형제자매 목록(${DEFAULT_SIBLING_GROUPS.length}쌍)이 복원되었습니다.`);
                   }
                 }}
                 className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold"
               >
-                기본 12쌍 복원
+                기본 {DEFAULT_SIBLING_GROUPS.length}쌍 복원
               </button>
               <button
                 type="button"
