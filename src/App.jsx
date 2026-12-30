@@ -904,6 +904,7 @@ export default function App() {
   const [pinnedFileMode, setPinnedFileMode] = useState('file'); // 'file' | 'link'
   const [pinnedFileTitle, setPinnedFileTitle] = useState('');
   const [pinnedFileLinkUrl, setPinnedFileLinkUrl] = useState('');
+  const [pinnedFileColor, setPinnedFileColor] = useState('auto');
   const [pinnedFileBusy, setPinnedFileBusy] = useState(false);
   const [staffChats, setStaffChats] = useState([]);
   const [makeups, setMakeups] = useState([]);
@@ -2040,10 +2041,12 @@ export default function App() {
         sizeBytes: file.size,
         dataUrl,
         externalUrl: '',
+        colorKey: pinnedFileColor !== 'auto' ? pinnedFileColor : '',
         uploadedBy: currentUser || '원장',
         createdAt: Date.now()
       });
       setPinnedFileTitle('');
+      setPinnedFileColor('auto');
       setShowPinnedFileUpload(false);
       showToast(`상단 고정 자료 '${displayTitle}' 파일이 올라갔습니다.`);
     } finally {
@@ -2068,13 +2071,37 @@ export default function App() {
       sizeBytes: 0,
       dataUrl: '',
       externalUrl: cleanUrl,
+      colorKey: pinnedFileColor !== 'auto' ? pinnedFileColor : '',
       uploadedBy: currentUser || '원장',
       createdAt: Date.now()
     });
     setPinnedFileTitle('');
     setPinnedFileLinkUrl('');
+    setPinnedFileColor('auto');
     setShowPinnedFileUpload(false);
     showToast(`상단 고정 자료 '${cleanTitle}' 링크가 등록되었습니다.`);
+  };
+
+  const PINNED_FILE_COLOR_OPTIONS = [
+    { key: 'auto', label: '자동', dotCls: 'bg-gradient-to-tr from-violet-500 via-sky-500 to-rose-500' },
+    { key: 'rose', label: '빨강', dotCls: 'bg-rose-500', badgeCls: 'bg-rose-600 text-white', cardCls: 'bg-rose-100/95 border-2 border-rose-400 hover:bg-rose-200/80 text-rose-950', dlCls: 'text-rose-700 hover:bg-rose-300/60' },
+    { key: 'violet', label: '보라', dotCls: 'bg-violet-500', badgeCls: 'bg-violet-600 text-white', cardCls: 'bg-violet-100/95 border-2 border-violet-400 hover:bg-violet-200/80 text-violet-950', dlCls: 'text-violet-700 hover:bg-violet-300/60' },
+    { key: 'sky', label: '파랑', dotCls: 'bg-sky-500', badgeCls: 'bg-sky-600 text-white', cardCls: 'bg-sky-100/95 border-2 border-sky-400 hover:bg-sky-200/80 text-sky-950', dlCls: 'text-sky-700 hover:bg-sky-300/60' },
+    { key: 'emerald', label: '초록', dotCls: 'bg-emerald-500', badgeCls: 'bg-emerald-600 text-white', cardCls: 'bg-emerald-100/95 border-2 border-emerald-400 hover:bg-emerald-200/80 text-emerald-950', dlCls: 'text-emerald-700 hover:bg-emerald-300/60' },
+    { key: 'amber', label: '노랑', dotCls: 'bg-amber-400', badgeCls: 'bg-amber-500 text-white', cardCls: 'bg-amber-100/95 border-2 border-amber-400 hover:bg-amber-200/80 text-amber-950', dlCls: 'text-amber-700 hover:bg-amber-300/60' },
+    { key: 'orange', label: '주황', dotCls: 'bg-orange-500', badgeCls: 'bg-orange-500 text-white', cardCls: 'bg-orange-100/95 border-2 border-orange-400 hover:bg-orange-200/80 text-orange-950', dlCls: 'text-orange-700 hover:bg-orange-300/60' },
+    { key: 'slate', label: '차콜', dotCls: 'bg-slate-600', badgeCls: 'bg-slate-700 text-white', cardCls: 'bg-slate-100/95 border-2 border-slate-400 hover:bg-slate-200/80 text-slate-900', dlCls: 'text-slate-700 hover:bg-slate-300/60' }
+  ];
+
+  const handleCyclePinnedFileColor = async (fileDoc, currentColorKey) => {
+    if (!isDirector) return;
+    const palette = PINNED_FILE_COLOR_OPTIONS.filter(c => c.key !== 'auto');
+    const curIdx = palette.findIndex(c => c.key === currentColorKey);
+    const nextColor = palette[(curIdx + 1) % palette.length];
+    await setDoc(doc(db, NOTICE_FILES_COLLECTION, fileDoc.id), {
+      colorKey: nextColor.key
+    }, { merge: true });
+    showToast(`'${fileDoc.title || fileDoc.fileName}' 색상이 [${nextColor.label}]으로 변경되었습니다.`);
   };
 
   const handleDeletePinnedNoticeFile = async (fileDoc) => {
@@ -4905,6 +4932,7 @@ export default function App() {
                         setShowPinnedFileUpload(!showPinnedFileUpload);
                         setPinnedFileTitle('');
                         setPinnedFileLinkUrl('');
+                        setPinnedFileColor('auto');
                       }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border inline-flex items-center gap-1 transition-colors shadow-2xs ${
                         showPinnedFileUpload
@@ -4939,6 +4967,25 @@ export default function App() {
                       >
                         🔗 구글 드라이브 링크 등록
                       </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-bold text-slate-600 mr-0.5">카드 색상:</span>
+                      {PINNED_FILE_COLOR_OPTIONS.map(opt => (
+                        <button
+                          key={`pf_clr_${opt.key}`}
+                          type="button"
+                          onClick={() => setPinnedFileColor(opt.key)}
+                          className={`px-2 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 transition-all ${
+                            pinnedFileColor === opt.key
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs scale-[1.03]'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${opt.dotCls}`} />
+                          {opt.label}
+                        </button>
+                      ))}
                     </div>
 
                     {pinnedFileMode === 'file' ? (
@@ -5008,47 +5055,19 @@ export default function App() {
                       const isWord = !isLink && (ext === 'doc' || ext === 'docx');
                       const isExcel = !isLink && (ext === 'xls' || ext === 'xlsx' || ext === 'csv');
                       const isImg = !isLink && (fileDoc.mimeType || '').startsWith('image/');
-                      const style = isLink
-                        ? {
-                            text: '링크',
-                            badgeCls: 'bg-violet-600 text-white',
-                            cardCls: 'bg-violet-100/95 border-2 border-violet-400 hover:bg-violet-200/80 text-violet-950',
-                            dlCls: 'text-violet-700 hover:bg-violet-300/60'
-                          }
-                        : isPdf
-                        ? {
-                            text: 'PDF',
-                            badgeCls: 'bg-rose-600 text-white',
-                            cardCls: 'bg-rose-100/95 border-2 border-rose-400 hover:bg-rose-200/80 text-rose-950',
-                            dlCls: 'text-rose-700 hover:bg-rose-300/60'
-                          }
-                        : isWord
-                        ? {
-                            text: 'WORD',
-                            badgeCls: 'bg-sky-600 text-white',
-                            cardCls: 'bg-sky-100/95 border-2 border-sky-400 hover:bg-sky-200/80 text-sky-950',
-                            dlCls: 'text-sky-700 hover:bg-sky-300/60'
-                          }
-                        : isExcel
-                        ? {
-                            text: 'EXCEL',
-                            badgeCls: 'bg-emerald-600 text-white',
-                            cardCls: 'bg-emerald-100/95 border-2 border-emerald-400 hover:bg-emerald-200/80 text-emerald-950',
-                            dlCls: 'text-emerald-700 hover:bg-emerald-300/60'
-                          }
-                        : isImg
-                        ? {
-                            text: '사진',
-                            badgeCls: 'bg-orange-500 text-white',
-                            cardCls: 'bg-orange-100/95 border-2 border-orange-400 hover:bg-orange-200/80 text-orange-950',
-                            dlCls: 'text-orange-700 hover:bg-orange-300/60'
-                          }
-                        : {
-                            text: 'FILE',
-                            badgeCls: 'bg-indigo-600 text-white',
-                            cardCls: 'bg-indigo-100/95 border-2 border-indigo-400 hover:bg-indigo-200/80 text-indigo-950',
-                            dlCls: 'text-indigo-700 hover:bg-indigo-300/60'
-                          };
+                      const defaultTypeKey = isLink ? 'violet' : isPdf ? 'rose' : isWord ? 'sky' : isExcel ? 'emerald' : isImg ? 'orange' : 'slate';
+                      const badgeText = isLink ? '링크' : isPdf ? 'PDF' : isWord ? 'WORD' : isExcel ? 'EXCEL' : isImg ? '사진' : 'FILE';
+                      const activeColorKey = fileDoc.colorKey && PINNED_FILE_COLOR_OPTIONS.some(c => c.key === fileDoc.colorKey && c.key !== 'auto')
+                        ? fileDoc.colorKey
+                        : defaultTypeKey;
+                      const pickedTheme = PINNED_FILE_COLOR_OPTIONS.find(c => c.key === activeColorKey) || PINNED_FILE_COLOR_OPTIONS[1];
+                      const style = {
+                        text: badgeText,
+                        dotCls: pickedTheme.dotCls,
+                        badgeCls: pickedTheme.badgeCls,
+                        cardCls: pickedTheme.cardCls,
+                        dlCls: pickedTheme.dlCls
+                      };
 
                       return (
                         <div
@@ -5088,14 +5107,24 @@ export default function App() {
                             </button>
                           )}
                           {isDirector && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePinnedNoticeFile(fileDoc)}
-                              className="p-1 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-white/70 shrink-0 transition-colors"
-                              title="자료 삭제"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleCyclePinnedFileColor(fileDoc, activeColorKey)}
+                                className="p-1 rounded-lg hover:bg-white/75 shrink-0 transition-colors inline-flex items-center justify-center"
+                                title="카드 색상 변경 (클릭할 때마다 색상이 바뀝니다)"
+                              >
+                                <span className={`w-3 h-3 rounded-full border border-white shadow-2xs ${style.dotCls}`} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePinnedNoticeFile(fileDoc)}
+                                className="p-1 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-white/70 shrink-0 transition-colors"
+                                title="자료 삭제"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           )}
                         </div>
                       );
