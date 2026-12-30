@@ -40,6 +40,7 @@ const CHAT_FILES_COLLECTION = 'academy_chat_files_v1';
 const MAKEUPS_COLLECTION = 'academy_makeups_v1';
 const TIMETABLE_COLLECTION = 'academy_timetables_v1';
 const DRAFT_TIMETABLE_COLLECTION = 'academy_draft_timetables_v1';
+const CUSTOM_TIMETABLE_SETS_COLLECTION = 'academy_custom_timetable_sets_v1';
 const WAITLIST_COLLECTION = 'academy_waitlist_v1';
 const DIRECTOR_CALENDAR_COLLECTION = 'academy_director_calendar_v1';
 const SETTINGS_DOC = doc(db, 'academy_settings', 'auth_v1');
@@ -910,6 +911,13 @@ export default function App() {
   const [makeups, setMakeups] = useState([]);
   const [timetables, setTimetables] = useState({});
   const [draftTimetables, setDraftTimetables] = useState({});
+  const [customTimetableSets, setCustomTimetableSets] = useState([]);
+  const [selectedCustomTtSetId, setSelectedCustomTtSetId] = useState(null);
+  const [showAddCustomTtSet, setShowAddCustomTtSet] = useState(false);
+  const [newCustomTtName, setNewCustomTtName] = useState('');
+  const [newCustomTtCopyRegular, setNewCustomTtCopyRegular] = useState(false);
+  const [isRenamingCustomTt, setIsRenamingCustomTt] = useState(false);
+  const [renameCustomTtName, setRenameCustomTtName] = useState('');
   const [waitlist, setWaitlist] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -1215,6 +1223,13 @@ export default function App() {
       setTimetables(map);
     }, () => {});
 
+    const unsubCustomTtSets = onSnapshot(collection(db, CUSTOM_TIMETABLE_SETS_COLLECTION), (snapshot) => {
+      const list = [];
+      snapshot.forEach((docSnap) => { list.push({ id: docSnap.id, ...docSnap.data() }); });
+      list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      setCustomTimetableSets(list);
+    }, () => {});
+
     const unsubWaitlist = onSnapshot(collection(db, WAITLIST_COLLECTION), (snapshot) => {
       const list = [];
       snapshot.forEach((docSnap) => list.push({ id: docSnap.id, ...docSnap.data() }));
@@ -1232,6 +1247,7 @@ export default function App() {
       unsubStaffChats();
       unsubMakeups();
       unsubTimetables();
+      unsubCustomTtSets();
       unsubWaitlist();
     };
   }, []);
@@ -1291,6 +1307,11 @@ export default function App() {
   const isDraftTimetableActive = isDirector && ttIsDraftMode;
   const activeTimetableCollection = isDraftTimetableActive ? DRAFT_TIMETABLE_COLLECTION : TIMETABLE_COLLECTION;
 
+  const activeCustomTtSet = useMemo(() => {
+    if (isDraftTimetableActive || !selectedCustomTtSetId) return null;
+    return customTimetableSets.find(s => s.id === selectedCustomTtSetId) || null;
+  }, [isDraftTimetableActive, selectedCustomTtSetId, customTimetableSets]);
+
   const prospectiveDraftTeachers = useMemo(() => {
     return Object.entries(draftTimetables)
       .filter(([key]) => !activeStaffNames.includes(key) && !retiredStaffNameSet.has(key))
@@ -1303,17 +1324,24 @@ export default function App() {
   const defaultTimetableTitle = useMemo(() => {
     const yy = String(new Date().getFullYear()).slice(2);
     const mm = new Date().getMonth() + 1;
-    return isDraftTimetableActive ? `${yy}년 ${mm}월 예비 (${ttTeacher})` : `${yy}년 ${mm}월 (${ttTeacher})`;
-  }, [ttTeacher, isDraftTimetableActive]);
+    if (isDraftTimetableActive) return `${yy}년 ${mm}월 예비 (${ttTeacher})`;
+    if (activeCustomTtSet) return `${activeCustomTtSet.name} (${ttTeacher})`;
+    return `${yy}년 ${mm}월 (${ttTeacher})`;
+  }, [ttTeacher, isDraftTimetableActive, activeCustomTtSet]);
 
   const currentTimetableDoc = useMemo(() => {
-    const source = isDraftTimetableActive ? draftTimetables : timetables;
-    return source[ttTeacher] || { title: defaultTimetableTitle, blocks: [] };
-  }, [isDraftTimetableActive, draftTimetables, timetables, ttTeacher, defaultTimetableTitle]);
+    if (isDraftTimetableActive) {
+      return draftTimetables[ttTeacher] || { title: defaultTimetableTitle, blocks: [] };
+    }
+    if (activeCustomTtSet) {
+      return (activeCustomTtSet.teachers && activeCustomTtSet.teachers[ttTeacher]) || { title: defaultTimetableTitle, blocks: [] };
+    }
+    return timetables[ttTeacher] || { title: defaultTimetableTitle, blocks: [] };
+  }, [isDraftTimetableActive, activeCustomTtSet, draftTimetables, timetables, ttTeacher, defaultTimetableTitle]);
 
   useEffect(() => {
     setTtTitleEdit(currentTimetableDoc.title || defaultTimetableTitle);
-  }, [ttTeacher, isDraftTimetableActive, currentTimetableDoc.title, defaultTimetableTitle]);
+  }, [ttTeacher, isDraftTimetableActive, activeCustomTtSet?.id, currentTimetableDoc.title, defaultTimetableTitle]);
 
   const handleLogin = (e) => {
     e.preventDefault();
@@ -1638,14 +1666,128 @@ export default function App() {
     }
   };
 
-  const handleSaveTimetableTitle = async () => {
+  const saveActiveTimetableForTeacher = async (teacherKey, { title, blocks }) => {
+    const now = Date.now();
+    if (activeCustomTtSet) {
+      const nextTeachers = {
+        ...(activeCustomTtSet.teachers || {}),
+        [teacherKey]: {
+          title,
+          blocks,
+          updatedAt: now
+        }
+      };
+      await setDoc(doc(db, CUSTOM_TIMETABLE_SETS_COLLECTION, activeCustomTtSet.id), {
+        teachers: nextTeachers,
+        updatedAt: now
+      }, { merge: true });
+      return;
+    }
+    await setDoc(doc(db, activeTimetableCollection, teacherKey), {
+      title,
+      blocks,
+      updatedAt: now
+    }, { merge: true });
+  };
+
+  const handleCreateCustomTimetableSet = async (e) => {
+    e.preventDefault();
     if (!isDirector) return;
-    await setDoc(doc(db, activeTimetableCollection, ttTeacher), {
-      title: ttTitleEdit.trim() || defaultTimetableTitle,
-      blocks: currentTimetableDoc.blocks || [],
+    const cleanName = newCustomTtName.trim();
+    if (!cleanName) {
+      alert('새 시간표 이름을 입력해 주세요. (예: 2027 겨울방학 시간표)');
+      return;
+    }
+    if (customTimetableSets.some(s => s.name === cleanName)) {
+      alert(`'${cleanName}' 시간표가 이미 있습니다. 다른 이름을 입력해 주세요.`);
+      return;
+    }
+    const now = Date.now();
+    const newId = `ttset_${now}_${Math.random().toString(36).slice(2, 6)}`;
+    const initialTeachers = {};
+    if (newCustomTtCopyRegular) {
+      activeStaffNames.forEach(staff => {
+        const regDoc = timetables[staff];
+        initialTeachers[staff] = {
+          title: `${cleanName} (${staff})`,
+          blocks: (regDoc?.blocks || []).map(b => ({ ...b })),
+          updatedAt: now
+        };
+      });
+    }
+    await setDoc(doc(db, CUSTOM_TIMETABLE_SETS_COLLECTION, newId), {
+      name: cleanName,
+      teachers: initialTeachers,
+      createdAt: now,
+      updatedAt: now
+    });
+    setTtIsDraftMode(false);
+    setSelectedCustomTtSetId(newId);
+    setNewCustomTtName('');
+    setNewCustomTtCopyRegular(false);
+    setShowAddCustomTtSet(false);
+    showToast(`특정 시간표 [${cleanName}]이(가) 생성되었습니다!`);
+  };
+
+  const handleRenameCustomTimetableSet = async (e) => {
+    e.preventDefault();
+    if (!isDirector || !activeCustomTtSet) return;
+    const cleanName = renameCustomTtName.trim();
+    if (!cleanName || cleanName === activeCustomTtSet.name) {
+      setIsRenamingCustomTt(false);
+      return;
+    }
+    const oldName = activeCustomTtSet.name;
+    const updatedTeachers = { ...(activeCustomTtSet.teachers || {}) };
+    Object.keys(updatedTeachers).forEach(tKey => {
+      const tDoc = updatedTeachers[tKey];
+      if (tDoc && typeof tDoc.title === 'string' && tDoc.title.includes(oldName)) {
+        updatedTeachers[tKey] = { ...tDoc, title: tDoc.title.replace(oldName, cleanName) };
+      }
+    });
+    await setDoc(doc(db, CUSTOM_TIMETABLE_SETS_COLLECTION, activeCustomTtSet.id), {
+      name: cleanName,
+      teachers: updatedTeachers,
       updatedAt: Date.now()
     }, { merge: true });
-    showToast(`${ttTeacher} ${isDraftTimetableActive ? '예비 ' : ''}시간표 제목이 저장되었습니다.`);
+    setIsRenamingCustomTt(false);
+    showToast(`시간표 이름이 [${cleanName}](으)로 변경되었습니다.`);
+  };
+
+  const handleCopyRegularToCustomTeacher = async () => {
+    if (!isDirector || !activeCustomTtSet) return;
+    const regDoc = timetables[ttTeacher];
+    if (!regDoc || !(regDoc.blocks || []).length) {
+      alert(`현재 정규 ${ttTeacher} 시간표에 복사할 수업 블록이 없습니다.`);
+      return;
+    }
+    if ((currentTimetableDoc.blocks || []).length > 0) {
+      if (!window.confirm(`[${activeCustomTtSet.name}]의 기존 ${ttTeacher} 시간표를 덮어쓰고 정규 시간표를 복사해 올까요?`)) return;
+    }
+    await saveActiveTimetableForTeacher(ttTeacher, {
+      title: `${activeCustomTtSet.name} (${ttTeacher})`,
+      blocks: (regDoc.blocks || []).map(b => ({ ...b }))
+    });
+    showToast(`정규 ${ttTeacher} 시간표를 [${activeCustomTtSet.name}]으로 복사했습니다.`);
+  };
+
+  const handleDeleteCustomTimetableSet = async () => {
+    if (!isDirector || !activeCustomTtSet) return;
+    const targetName = activeCustomTtSet.name;
+    if (!window.confirm(`[${targetName}] 시간표를 완전히 삭제하시겠습니까?\n(기존 정규 시간표는 그대로 유지됩니다.)`)) return;
+    await deleteDoc(doc(db, CUSTOM_TIMETABLE_SETS_COLLECTION, activeCustomTtSet.id));
+    setSelectedCustomTtSetId(null);
+    setIsRenamingCustomTt(false);
+    showToast(`[${targetName}] 시간표가 삭제되었습니다.`);
+  };
+
+  const handleSaveTimetableTitle = async () => {
+    if (!isDirector) return;
+    await saveActiveTimetableForTeacher(ttTeacher, {
+      title: ttTitleEdit.trim() || defaultTimetableTitle,
+      blocks: currentTimetableDoc.blocks || []
+    });
+    showToast(`${ttTeacher} ${isDraftTimetableActive ? '예비 ' : activeCustomTtSet ? `[${activeCustomTtSet.name}] ` : ''}시간표 제목이 저장되었습니다.`);
   };
 
   const handleCopyLiveToDraft = async () => {
@@ -1802,11 +1944,10 @@ export default function App() {
       ? existingBlocks.map(b => (b.id === editingBlockId ? newBlockObj : b))
       : [...existingBlocks, newBlockObj];
 
-    await setDoc(doc(db, activeTimetableCollection, ttTeacher), {
+    await saveActiveTimetableForTeacher(ttTeacher, {
       title: ttTitleEdit.trim() || defaultTimetableTitle,
-      blocks: nextBlocks,
-      updatedAt: Date.now()
-    }, { merge: true });
+      blocks: nextBlocks
+    });
 
     setShowBlockModal(false);
     showToast(editingBlockId ? `${isDraftTimetableActive ? '예비 ' : ''}시간표 블록이 수정되었습니다.` : `새 ${isDraftTimetableActive ? '예비 ' : ''}수업 블록이 추가되었습니다.`);
@@ -1816,11 +1957,10 @@ export default function App() {
     if (!isDirector) return;
     if (!window.confirm('이 수업 블록을 시간표에서 삭제하시겠습니까?')) return;
     const nextBlocks = (currentTimetableDoc.blocks || []).filter(b => b.id !== blockId);
-    await setDoc(doc(db, activeTimetableCollection, ttTeacher), {
+    await saveActiveTimetableForTeacher(ttTeacher, {
       title: ttTitleEdit.trim() || defaultTimetableTitle,
-      blocks: nextBlocks,
-      updatedAt: Date.now()
-    }, { merge: true });
+      blocks: nextBlocks
+    });
     setShowBlockModal(false);
     showToast('수업 블록이 삭제되었습니다.');
   };
@@ -1877,13 +2017,12 @@ export default function App() {
       colorIdx++;
     });
 
-    await setDoc(doc(db, activeTimetableCollection, ttTeacher), {
+    await saveActiveTimetableForTeacher(ttTeacher, {
       title: ttTitleEdit.trim() || defaultTimetableTitle,
-      blocks: generatedBlocks,
-      updatedAt: Date.now()
-    }, { merge: true });
+      blocks: generatedBlocks
+    });
 
-    showToast(`${ttTeacher} 담당 ${generatedBlocks.length}개 반 ${isDraftTimetableActive ? '예비 ' : ''}시간표를 자동으로 생성했습니다!`);
+    showToast(`${ttTeacher} 담당 ${generatedBlocks.length}개 반 ${isDraftTimetableActive ? '예비 ' : activeCustomTtSet ? `[${activeCustomTtSet.name}] ` : ''}시간표를 자동으로 생성했습니다!`);
   };
 
   const handleSendNotice = async (e) => {
@@ -3959,7 +4098,11 @@ export default function App() {
       nameCountMap[s.studentName] = (nameCountMap[s.studentName] || 0) + 1;
     });
 
-    const activeSource = isDraftTimetableActive ? draftTimetables : timetables;
+    const activeSource = isDraftTimetableActive
+      ? draftTimetables
+      : activeCustomTtSet
+      ? (activeCustomTtSet.teachers || {})
+      : timetables;
     const dayKoMap = { MON: '월', TUE: '화', WED: '수', THU: '목', FRI: '금', SAT: '토' };
 
     const enriched = combined.map(stu => {
@@ -4051,7 +4194,7 @@ export default function App() {
     const totalCrossDuplicates = enriched.filter(s => s.hasOtherTeacherOverlap).length;
 
     return { groups, placedByTeacher, unplacedStudents, totalCount, totalPlaced, totalUnplaced, totalCrossDuplicates };
-  }, [allRosterStudents, waitlist, isDraftTimetableActive, draftTimetables, timetables, prospectiveDraftTeachers, ttTeacher, showBlockModal, editingBlockId, blockStudentsText, activeStaffNames, retiredStaffNameSet]);
+  }, [allRosterStudents, waitlist, isDraftTimetableActive, activeCustomTtSet, draftTimetables, timetables, prospectiveDraftTeachers, ttTeacher, showBlockModal, editingBlockId, blockStudentsText, activeStaffNames, retiredStaffNameSet]);
 
   const handleToggleStudentInBlock = (stu) => {
     const rawTokens = extractTimetableRawTokens(blockStudentsText);
@@ -6289,11 +6432,199 @@ export default function App() {
 
         {activeTab === 'timetable' && (
           <div className="space-y-4">
-            <div className={`p-4 rounded-2xl border shadow-2xs space-y-3 print:hidden transition-colors ${isDraftTimetableActive ? 'bg-violet-50/70 border-violet-300' : 'bg-white border-slate-200'}`}>
+            <div className={`p-4 rounded-2xl border shadow-2xs space-y-3 print:hidden transition-colors ${isDraftTimetableActive ? 'bg-violet-50/70 border-violet-300' : activeCustomTtSet ? 'bg-teal-50/60 border-teal-300' : 'bg-white border-slate-200'}`}>
+              {/* 시간표 종류 선택 바 (정규 / 방학·특강 특정 시간표 / 비밀 예비 시간표) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs font-extrabold text-slate-500 mr-1">📅 시간표 종류:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTtIsDraftMode(false);
+                      setSelectedCustomTtSetId(null);
+                      setShowAddProspectiveTt(false);
+                      setIsRenamingProspectiveTt(false);
+                      setIsRenamingCustomTt(false);
+                      if (!activeStaffNames.includes(ttTeacher)) setTtTeacher('원장');
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all ${
+                      !isDraftTimetableActive && !activeCustomTtSet
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    정규 시간표
+                  </button>
+                  {customTimetableSets.map(ttSet => {
+                    const isSelected = !isDraftTimetableActive && activeCustomTtSet?.id === ttSet.id;
+                    return (
+                      <button
+                        key={`custom_tt_${ttSet.id}`}
+                        type="button"
+                        onClick={() => {
+                          setTtIsDraftMode(false);
+                          setSelectedCustomTtSetId(ttSet.id);
+                          setShowAddProspectiveTt(false);
+                          setIsRenamingProspectiveTt(false);
+                          setIsRenamingCustomTt(false);
+                          if (!activeStaffNames.includes(ttTeacher)) setTtTeacher('원장');
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all inline-flex items-center gap-1 ${
+                          isSelected
+                            ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
+                            : 'bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100'
+                        }`}
+                      >
+                        <CalendarDays className="w-3.5 h-3.5" />
+                        {ttSet.name}
+                      </button>
+                    );
+                  })}
+                  {isDirector && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddCustomTtSet(!showAddCustomTtSet);
+                        setNewCustomTtName('');
+                        setNewCustomTtCopyRegular(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-extrabold border border-dashed border-teal-400 bg-white hover:bg-teal-50 text-teal-700 inline-flex items-center gap-1 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />방학·특강 시간표 추가
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {isDirector && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextMode = !ttIsDraftMode;
+                        setTtIsDraftMode(nextMode);
+                        setShowAddProspectiveTt(false);
+                        setIsRenamingProspectiveTt(false);
+                        setIsRenamingCustomTt(false);
+                        if (!nextMode && !activeStaffNames.includes(ttTeacher)) {
+                          setTtTeacher('원장');
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-1.5 transition-all ${
+                        isDraftTimetableActive
+                          ? 'bg-violet-600 hover:bg-violet-700 text-white border-violet-700 shadow-xs'
+                          : 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-300'
+                      }`}
+                      title="원장님만 볼 수 있는 예비 시간표 전환"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      {isDraftTimetableActive ? '예비 시간표 보는 중 (돌아가기)' : '비밀 예비 시간표'}
+                    </button>
+                  )}
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-pointer">
+                    <input type="checkbox" checked={ttShowSat} onChange={(e) => setTtShowSat(e.target.checked)} className="rounded accent-indigo-600" />토요일(SAT) 표시
+                  </label>
+                  <button type="button" onClick={() => window.print()} className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1">
+                    <Printer className="w-3.5 h-3.5" />인쇄
+                  </button>
+                </div>
+              </div>
+
+              {/* 새 방학·특강 특정 시간표 추가 폼 */}
+              {isDirector && showAddCustomTtSet && (
+                <form onSubmit={handleCreateCustomTimetableSet} className="p-3 rounded-xl bg-white border-2 border-teal-300 space-y-2.5 shadow-2xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-extrabold text-teal-900 flex items-center gap-1 shrink-0">
+                      <CalendarDays className="w-4 h-4 text-teal-600" />새 특정 시간표 이름:
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      placeholder="예: 2027 겨울방학 시간표, 여름방학 특강, 시험대비 시간표"
+                      value={newCustomTtName}
+                      onChange={(e) => setNewCustomTtName(e.target.value)}
+                      className="flex-1 min-w-[220px] px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-bold focus:outline-none focus:border-teal-500"
+                      autoFocus
+                    />
+                    <button type="submit" className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-extrabold">
+                      시간표 만들기
+                    </button>
+                    <button type="button" onClick={() => setShowAddCustomTtSet(false)} className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-xs font-bold">
+                      취소
+                    </button>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newCustomTtCopyRegular}
+                      onChange={(e) => setNewCustomTtCopyRegular(e.target.checked)}
+                      className="rounded accent-teal-600"
+                    />
+                    <span>현재 <strong>정규 시간표(전체 선생님)</strong>를 복사해서 시작하기 (체크 해제 시 빈 시간표로 시작)</span>
+                  </label>
+                </form>
+              )}
+
+              {/* 특정 시간표(방학·특강) 안내 및 관리 바 */}
+              {activeCustomTtSet && (
+                <div className="px-3 py-2 rounded-xl bg-teal-100/90 border border-teal-300 flex flex-wrap items-center justify-between gap-2 text-xs text-teal-950">
+                  <span className="font-bold flex items-center gap-1.5">
+                    <CalendarDays className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                    <span>
+                      <strong>[{activeCustomTtSet.name}]</strong> 보는 중 · 기존 정규 시간표와 별도로 관리되며 모든 선생님과 공유됩니다.
+                    </span>
+                  </span>
+                  {isDirector && (
+                    isRenamingCustomTt ? (
+                      <form onSubmit={handleRenameCustomTimetableSet} className="flex items-center gap-1.5 flex-wrap">
+                        <input
+                          type="text"
+                          required
+                          value={renameCustomTtName}
+                          onChange={(e) => setRenameCustomTtName(e.target.value)}
+                          placeholder="새 시간표 이름"
+                          className="px-2.5 py-1 bg-white border border-teal-400 rounded-lg text-xs font-bold w-44 focus:outline-none"
+                          autoFocus
+                        />
+                        <button type="submit" className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold">
+                          이름 저장
+                        </button>
+                        <button type="button" onClick={() => setIsRenamingCustomTt(false)} className="px-2 py-1 bg-white text-slate-600 border border-slate-200 rounded-lg text-[11px] font-bold">
+                          취소
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={handleCopyRegularToCustomTeacher}
+                          className="px-2.5 py-1 bg-white hover:bg-teal-50 text-teal-800 border border-teal-300 rounded-lg text-[11px] font-bold"
+                        >
+                          정규({ttTeacher}) 시간표 복사해오기
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setRenameCustomTtName(activeCustomTtSet.name); setIsRenamingCustomTt(true); }}
+                          className="px-2.5 py-1 bg-white hover:bg-teal-50 text-teal-800 border border-teal-300 rounded-lg text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3 h-3" />이름 수정
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDeleteCustomTimetableSet}
+                          className="px-2.5 py-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-3 h-3" />이 시간표 삭제
+                        </button>
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs font-bold text-slate-500 mr-1">
-                    {isDraftTimetableActive ? '🔒 예비 시간표:' : '선생님 시간표:'}
+                    {isDraftTimetableActive ? '🔒 예비 선생님:' : activeCustomTtSet ? `📌 ${activeCustomTtSet.name} · 선생님:` : '선생님 시간표:'}
                   </span>
                   {activeStaffNames.map(staff => (
                     <button
@@ -6304,6 +6635,8 @@ export default function App() {
                         ttTeacher === staff
                           ? isDraftTimetableActive
                             ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
+                            : activeCustomTtSet
+                            ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
                             : 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
@@ -6334,37 +6667,6 @@ export default function App() {
                       <Plus className="w-3.5 h-3.5" />예정 선생님 추가
                     </button>
                   )}
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {isDirector && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextMode = !ttIsDraftMode;
-                        setTtIsDraftMode(nextMode);
-                        setShowAddProspectiveTt(false);
-                        setIsRenamingProspectiveTt(false);
-                        if (!nextMode && !activeStaffNames.includes(ttTeacher)) {
-                          setTtTeacher('원장');
-                        }
-                      }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-1.5 transition-all ${
-                        isDraftTimetableActive
-                          ? 'bg-violet-600 hover:bg-violet-700 text-white border-violet-700 shadow-xs'
-                          : 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-300'
-                      }`}
-                      title="원장님만 볼 수 있는 예비 시간표 전환"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      {isDraftTimetableActive ? '예비 시간표 보는 중 (운영으로 돌아가기)' : '비밀 예비 시간표'}
-                    </button>
-                  )}
-                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-pointer">
-                    <input type="checkbox" checked={ttShowSat} onChange={(e) => setTtShowSat(e.target.checked)} className="rounded accent-indigo-600" />토요일(SAT) 표시
-                  </label>
-                  <button type="button" onClick={() => window.print()} className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1">
-                    <Printer className="w-3.5 h-3.5" />인쇄
-                  </button>
                 </div>
               </div>
 
@@ -6488,7 +6790,7 @@ export default function App() {
                         <Wand2 className="w-3.5 h-3.5" />학생 배정 명단에서 자동 불러오기
                       </button>
                     )}
-                    <button type="button" onClick={() => openNewBlockModal('MON')} className={`px-3.5 py-2 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs ${isProspectiveTtSelected ? 'bg-fuchsia-600 hover:bg-fuchsia-700' : isDraftTimetableActive ? 'bg-violet-600 hover:bg-violet-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}>
+                    <button type="button" onClick={() => openNewBlockModal('MON')} className={`px-3.5 py-2 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs ${isProspectiveTtSelected ? 'bg-fuchsia-600 hover:bg-fuchsia-700' : isDraftTimetableActive ? 'bg-violet-600 hover:bg-violet-700' : activeCustomTtSet ? 'bg-teal-600 hover:bg-teal-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}>
                       <Plus className="w-4 h-4" />{isDraftTimetableActive ? '예비 수업 블록 추가' : '수업 블록 추가'}
                     </button>
                   </div>
@@ -6500,7 +6802,11 @@ export default function App() {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-extrabold text-slate-800">
-                        {isDraftTimetableActive ? '🔒 예비 시간표 전체 배치 현황 (예비 선생님 포함)' : '현재 시간표 전체 배치 현황'}
+                        {isDraftTimetableActive
+                          ? '🔒 예비 시간표 전체 배치 현황 (예비 선생님 포함)'
+                          : activeCustomTtSet
+                          ? `📅 [${activeCustomTtSet.name}] 전체 배치 현황`
+                          : '현재 정규 시간표 전체 배치 현황'}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
                         배치됨 {timetablePickerData.totalPlaced}/{timetablePickerData.totalCount}명
@@ -6669,12 +6975,17 @@ export default function App() {
               )}
             </div>
 
-            <div className={`bg-white rounded-2xl border-2 shadow-sm overflow-x-auto ${isDraftTimetableActive ? 'border-violet-600' : 'border-slate-800'}`}>
-              <div className={`px-5 py-3.5 border-b-2 flex items-center justify-between ${isDraftTimetableActive ? 'border-violet-600 bg-violet-50/50' : 'border-slate-800 bg-white'}`}>
+            <div className={`bg-white rounded-2xl border-2 shadow-sm overflow-x-auto ${isDraftTimetableActive ? 'border-violet-600' : activeCustomTtSet ? 'border-teal-600' : 'border-slate-800'}`}>
+              <div className={`px-5 py-3.5 border-b-2 flex items-center justify-between ${isDraftTimetableActive ? 'border-violet-600 bg-violet-50/50' : activeCustomTtSet ? 'border-teal-600 bg-teal-50/50' : 'border-slate-800 bg-white'}`}>
                 <div className="flex items-center gap-2.5 flex-wrap">
                   {isDraftTimetableActive && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 text-white text-xs font-extrabold print:hidden">
                       <Lock className="w-3 h-3" />원장 전용 예비
+                    </span>
+                  )}
+                  {activeCustomTtSet && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 text-white text-xs font-extrabold print:hidden">
+                      <CalendarDays className="w-3 h-3" />{activeCustomTtSet.name}
                     </span>
                   )}
                   <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">{currentTimetableDoc.title || `${ttTeacher} 시간표`}</h2>
@@ -10179,7 +10490,7 @@ export default function App() {
               <h3 className="font-extrabold text-base text-slate-900">
                 {editingBlockId ? '수업 블록 수정' : '새 수업 블록 추가'}
                 <span className="ml-2 text-xs font-bold text-indigo-600">
-                  ({isDraftTimetableActive ? `🔒 예비 · ${ttTeacher}` : ttTeacher})
+                  ({isDraftTimetableActive ? `🔒 예비 · ${ttTeacher}` : activeCustomTtSet ? `${activeCustomTtSet.name} · ${ttTeacher}` : ttTeacher})
                 </span>
               </h3>
               <button type="button" onClick={() => setShowBlockModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
