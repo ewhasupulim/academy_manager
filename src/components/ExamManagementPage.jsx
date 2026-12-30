@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import {
   FileSpreadsheet, Upload, Download, Printer, Plus, Search, Trash2,
   Edit3, FileText, Sparkles, Check, X, Award, BarChart3, Lock, RefreshCw, Eye,
-  Link2, ExternalLink, Image as ImageIcon
+  Link2, ExternalLink, Image as ImageIcon, Users, Shuffle
 } from 'lucide-react';
 import { DEFAULT_EXAM_BLUEPRINTS } from '../data/examBlueprints';
 import { exportSingleReportFile, exportBatchReportsZip } from '../utils/reportExporter';
@@ -16,19 +16,24 @@ import {
   REPORT_CORE_STYLES,
   REPORT_PRINT_PAGE_STYLES
 } from '../utils/examReportTemplate';
+import {
+  DEFAULT_SIBLING_GROUPS,
+  STYLE_LABELS,
+  STYLE_DESCRIPTIONS,
+  getDefaultCommonIntro,
+  DEFAULT_COMMON_RETAKE_INTRO,
+  getSiblingAssignment,
+  generateStyledSingleComments,
+  generateStyledCompareComments
+} from '../utils/examCommentGenerator';
 
 export const EXAMS_COLLECTION = 'academy_exams_v1';
 export const EXAM_SCORES_COLLECTION = 'academy_exam_scores_v1';
+const SIBLING_SETTINGS_DOC_ID = '__sibling_groups__';
 
 const GDRIVE_TEMPLATE_FILE_ID = '1KL6CfU10XtZIHPWy84PVS-QF74KTUux1y4HCLbLmiOk';
 const GDRIVE_TEMPLATE_COPY_URL = `https://docs.google.com/spreadsheets/d/${GDRIVE_TEMPLATE_FILE_ID}/copy`;
 const GDRIVE_TEMPLATE_EDIT_URL = `https://docs.google.com/spreadsheets/d/${GDRIVE_TEMPLATE_FILE_ID}/edit`;
-
-const getDefaultCommonIntro = (examMeta) =>
-  `이번 ${examMeta?.title || '2026학년도 하반기 성취도 평가'}는 정확한 수준 파악과 변별력 확보를 위해 심화 문제(15%)까지 포함되어 체감 난이도가 높게 출제되었습니다.`;
-
-const DEFAULT_COMMON_RETAKE_INTRO =
-  '본 재시험은 1차 평가에서 단순 연산 실수나 문제 조건을 놓쳐(합·차 혼동 등) 아쉽게 틀린 문항을 스스로 바로잡을 기회를 주기 위해 진행되었습니다.';
 
 const DEFAULT_EXAM_ID = '2026_h2_60q';
 const DEFAULT_EXAM_META = {
@@ -287,80 +292,6 @@ const analyzeStudentExam = (record, blueprints, courseAvgMap) => {
   };
 };
 
-const generateDefaultComments = (record, analysis, examMeta) => {
-  const name = (record.studentName || '학생').replace(/\(.*?\)/g, '').trim();
-  const { correctCount, wrongCount, totalQ, score, gradeInfo, units, diffs, weakestUnit, secondWeakUnit, strongestUnits, weakestDiff, courseAvg, diffFromAvg } = analysis;
-
-  const avgPhrase = diffFromAvg >= 0
-    ? `${record.course || ''} 학년 평균(${courseAvg}점)을 +${diffFromAvg}점 웃도는 안정적인 실력을 보여주었습니다.`
-    : `${record.course || ''} 학년 평균(${courseAvg}점) 대비 ${diffFromAvg}점으로, 핵심 취약 단원만 정리하면 빠르게 평균 이상으로 도약할 수 있습니다.`;
-
-  const basicD = diffs.find(d => d.diff === '기본') || { pct: 0 };
-  const midD = diffs.find(d => d.diff === '실력') || { pct: 0 };
-  const highD = diffs.find(d => d.diff === '심화') || { pct: 0 };
-
-  const diffInsight = basicD.pct >= 80 && midD.pct >= 70
-    ? `기본(${basicD.pct.toFixed(1)}%)·실력(${midD.pct.toFixed(1)}%) 구간이 탄탄하게 자리 잡았으며, 심화(${highD.pct.toFixed(1)}%) 문항 연습을 더해 상위권 도약을 준비할 단계입니다.`
-    : basicD.pct >= 75
-    ? `기본(${basicD.pct.toFixed(1)}%) 개념 기반이 안정적이며, 실력(${midD.pct.toFixed(1)}%) 유형의 조건 정리 연습을 강화하면 점수가 빠르게 올라갑니다.`
-    : `기본(${basicD.pct.toFixed(1)}%)·실력(${midD.pct.toFixed(1)}%) 핵심 개념을 차근차근 복습하며 풀이 정확도를 먼저 높이는 것이 가장 효과적입니다.`;
-
-  const strongPool = strongestUnits.length > 0
-    ? strongestUnits.slice(0, 3)
-    : [...units].sort((a, b) => b.pct - a.pct).slice(0, 2);
-  const strongNames = strongPool.map(u => u.unitName).slice(0, 2).join('·');
-  const strongUnitText = strongPool[0] && strongPool[0].pct >= 70
-    ? `${strongNames} 영역의 핵심 개념과 기본 연산을 정확히 이해하고 적용하는 힘이 안정적으로 형성되어 있습니다.`
-    : `끝까지 문제를 포기하지 않고 풀어낸 집중력이 돋보이며, ${strongNames} 영역부터 자신감을 키우며 확장할 수 있습니다.`;
-
-  const weakPool = units.filter(u => u.pct < 70).sort((a, b) => a.pct - b.pct);
-  const weakTargets = weakPool.length > 0 ? weakPool.slice(0, 2) : [weakestUnit];
-  const weakNames = weakTargets.map(u => `${u.unitNo} ${u.unitName}`).join('과 ');
-  const weakUnitText = weakPool.length > 0
-    ? `${weakNames}에서 문제의 세부 조건을 끝까지 연결해 푸는 응용·복합 유형의 집중 보완이 필요합니다.`
-    : `전 단원이 고르게 우수하며, ${weakestUnit.unitNo} ${weakestUnit.unitName}(${weakestUnit.pct}%)의 고난도 변형 문항만 다듬으면 만점에 가까워집니다.`;
-
-  const nextDirection = score >= 90
-    ? '정규진도 + 심화 확장'
-    : score >= 75
-    ? `정규진도 + ${shortenUnitName(weakestUnit.unitName)} 보완`
-    : score >= 60
-    ? `유형 복습 + ${shortenUnitName(weakestUnit.unitName)} 집중`
-    : '기초 개념 + 연산 정확도';
-
-  const commonIntro = examMeta?.commonIntro !== undefined
-    ? String(examMeta.commonIntro).trim()
-    : getDefaultCommonIntro(examMeta);
-  const commonClosing = String(examMeta?.commonClosing || '').trim();
-
-  const overallComment = [
-    commonIntro,
-    `${name} 학생은 총 ${totalQ}문항 중 ${correctCount}문항을 해결하며 ${score.toFixed(1)}점(${gradeInfo.code})을 기록했고, ${avgPhrase}`
-  ].filter(Boolean).join(' ');
-
-  const unitComment = wrongCount > 0
-    ? `오답 ${wrongCount}문항을 살펴보면 개념 전체의 부족보다는 ${weakNames}의 세부 조건을 놓치거나 풀이 마지막 단계에서 발생한 실수가 중심입니다. 앞으로 문제를 풀 때 구하는 값(합/차·단위·조건)에 밑줄을 긋고, 답안 작성 직전 1회 검산하는 습관을 꾸준히 훈련하겠습니다.`
-    : `전 문항을 실수 없이 완벽하게 해결하며 초등 교과 핵심 개념과 응용력이 매우 탄탄하게 완성되어 있음을 보여주었습니다.`;
-
-  const basePlanBody = record.nextPlan?.trim()
-    ? record.nextPlan.trim()
-    : `다가오는 ${examMeta.nextTermTitle} 정규 진도 과정에서는 핵심 개념과 유형서를 균형 있게 병행하면서 ${weakestUnit.unitNo}·${secondWeakUnit ? secondWeakUnit.unitNo : ''} 취약 유형의 유사 변형 문제를 함께 다질 예정입니다. 한 학기 동안 성실히 따라와 준 ${name} 학생을 칭찬하며, 다음 평가에서는 ${gradeInfo.nextTarget}에 안정적으로 도전할 수 있도록 세심하게 지도하겠습니다.`.replace('· 취약', ' 취약');
-  const planBody = [basePlanBody, commonClosing].filter(Boolean).join(' ');
-
-  const cheerComment = (record.teacherMemo || '').trim();
-
-  return {
-    nextDirection,
-    diffInsight,
-    strongUnitText,
-    weakUnitText,
-    overallComment,
-    unitComment,
-    planBody,
-    cheerComment
-  };
-};
-
 const analyzeRetakeComparison = (origRec, origAnalysis, retakeRec, retakeAnalysis) => {
   const origWrongSet = new Set(origAnalysis.wrongArr);
   const retakeWrongSet = new Set(retakeAnalysis.wrongArr);
@@ -418,87 +349,6 @@ const analyzeRetakeComparison = (origRec, origAnalysis, retakeRec, retakeAnalysi
   };
 };
 
-const generateDefaultCompareComments = (origRec, origAnalysis, retakeRec, retakeAnalysis, cmp, examMeta) => {
-  const { baseName } = parseRetakeName(origRec.studentName || retakeRec.studentName);
-  const name = baseName.replace(/\(.*?\)/g, '').trim() || '학생';
-  const course = retakeRec.course || origRec.course || '';
-  const deltaTxt = cmp.scoreDelta > 0
-    ? `+${cmp.scoreDelta.toFixed(1)}점 크게 상승`
-    : cmp.scoreDelta < 0
-    ? `${cmp.scoreDelta.toFixed(1)}점 변화`
-    : '동일 점수를 유지';
-  const avgDiffStr = retakeAnalysis.diffFromAvg >= 0
-    ? `+${retakeAnalysis.diffFromAvg}점 웃도는 안정적인 실력을`
-    : `${retakeAnalysis.diffFromAvg}점으로 보완 포인트를 명확히 확인한 결과를`;
-
-  const bD = cmp.diffDiffs.find(d => d.diff === '기본') || { retakePct: 0, origPct: 0, pctDelta: 0 };
-  const mD = cmp.diffDiffs.find(d => d.diff === '실력') || { retakePct: 0, origPct: 0, pctDelta: 0 };
-  const hD = cmp.diffDiffs.find(d => d.diff === '심화') || { retakePct: 0, origPct: 0, pctDelta: 0 };
-  const hDeltaTxt = hD.pctDelta > 0 ? `(+${hD.pctDelta.toFixed(1)}%p)` : hD.pctDelta < 0 ? `(${hD.pctDelta.toFixed(1)}%p)` : '';
-  const diffInsight = hD.pctDelta > 0
-    ? `기본(${bD.retakePct.toFixed(1)}%)·실력(${mD.retakePct.toFixed(1)}%) 구간이 안정적이며, 심화 문항도 1차 ${hD.origPct.toFixed(1)}% → ${hD.retakePct.toFixed(1)}%${hDeltaTxt}로 크게 성장했습니다.`
-    : `기본(${bD.retakePct.toFixed(1)}%)·실력(${mD.retakePct.toFixed(1)}%) 구간의 풀이 안정성이 높아졌으며, 심화(${hD.retakePct.toFixed(1)}%) 유형을 중심으로 보완해 나갈 예정입니다.`;
-
-  const jumped = [...cmp.unitDiffs].filter(u => u.pctDelta >= 15).sort((a, b) => b.pctDelta - a.pctDelta)[0];
-  const strongPool = cmp.unitDiffs.filter(u => u.retakePct >= 75).sort((a, b) => b.retakePct - a.retakePct).slice(0, 3);
-  const strongNames = (strongPool.length > 0 ? strongPool : [...cmp.unitDiffs].sort((a, b) => b.retakePct - a.retakePct).slice(0, 2))
-    .slice(0, 2).map(u => u.unitName).join('과 ');
-  const strongUnitText = jumped
-    ? `${strongNames}의 기본 개념을 정확히 이해하고 적용하며, ${jumped.unitNo} ${jumped.unitName}도 1차 ${jumped.origPct}% → 재시험 ${jumped.retakePct}%(+${jumped.pctDelta}%p)로 큰 폭의 향상을 보였습니다.`
-    : `${strongNames} 영역의 핵심 개념과 대표 유형 해결력이 안정적으로 자리 잡았으며, 재시험에서 1차 오답 중 ${cmp.fixedNums.length}문항을 스스로 해결했습니다.`;
-
-  const stillWeak = cmp.unitDiffs.filter(u => u.retakePct < 70).sort((a, b) => a.retakePct - b.retakePct);
-  const weakTargets = stillWeak.length > 0 ? stillWeak.slice(0, 2) : [retakeAnalysis.weakestUnit];
-  const weakNames = weakTargets.map(u => `${u.unitNo} ${u.unitName}`).join('과 ');
-  const weakUnitText = stillWeak.length > 0
-    ? `${weakNames}에서 세부 조건을 복합적으로 연결해 푸는 응용·심화 유형의 집중 연습이 필요합니다.`
-    : `재시험 기준 전 단원이 70% 이상의 안정권에 도달했으며, ${retakeAnalysis.weakestUnit.unitNo} ${retakeAnalysis.weakestUnit.unitName} 고난도 유형만 다듬으면 더욱 탄탄해집니다.`;
-
-  const nextDirection = retakeAnalysis.score >= 90
-    ? '정규진도 + 심화 확장'
-    : retakeAnalysis.score >= 75
-    ? `정규진도 + ${shortenUnitName(retakeAnalysis.weakestUnit.unitName)} 보완`
-    : `유형 복습 + ${shortenUnitName(retakeAnalysis.weakestUnit.unitName)} 집중`;
-
-  const commonIntro = examMeta?.commonIntro !== undefined
-    ? String(examMeta.commonIntro).trim()
-    : getDefaultCommonIntro(examMeta);
-  const commonRetakeIntro = examMeta?.commonRetakeIntro !== undefined
-    ? String(examMeta.commonRetakeIntro).trim()
-    : DEFAULT_COMMON_RETAKE_INTRO;
-  const commonClosing = String(examMeta?.commonClosing || '').trim();
-
-  const overallComment = [
-    commonIntro,
-    commonRetakeIntro,
-    `${name} 학생은 이번 평가에서 1차 ${origAnalysis.score.toFixed(1)}점(${origAnalysis.gradeInfo.code})에서 재시험 ${retakeAnalysis.score.toFixed(1)}점(${retakeAnalysis.gradeInfo.code})으로 ${deltaTxt}하며 1차 오답 중 ${cmp.fixedNums.length}문항을 스스로 해결했고, ${course} 학년 평균(${retakeAnalysis.courseAvg}점)을 ${avgDiffStr} 보여주었습니다.`
-  ].filter(Boolean).join(' ');
-
-  const finalWrongCount = retakeAnalysis.wrongArr.length;
-  const unitComment = finalWrongCount > 0
-    ? `최종 오답 ${finalWrongCount}문항을 살펴보면 개념 전체의 부족보다는 ${weakNames}의 세부 조건을 끝까지 확인하지 못하거나 풀이 마지막 단계에서 발생한 실수가 중심입니다. 앞으로 문제를 풀 때 구하는 값(합/차·단위·조건)에 밑줄을 긋고, 답안 작성 직전 1회 검산하는 습관을 꾸준히 훈련하겠습니다.`
-    : `최종 오답 없이 전 문항을 완벽하게 해결하며 원래 알고 있던 개념을 실수 없이 풀어내는 탄탄한 실력을 확인했습니다. 앞으로도 꼼꼼한 검산 습관을 유지하며 심화 사고력을 확장해 나가겠습니다.`;
-
-  const weakShortNos = weakTargets.map(u => u.unitNo).join('·');
-  const basePlanBody = (retakeRec.nextPlan || origRec.nextPlan || '').trim()
-    ? (retakeRec.nextPlan || origRec.nextPlan).trim()
-    : `다가오는 ${examMeta.nextTermTitle} 정규 진도 과정에서는 새 학기 핵심 개념과 유형서를 균형 있게 병행하면서 ${weakShortNos} 유사 변형 문제를 함께 다질 예정입니다. 한 학기 동안 끝까지 포기하지 않고 재시험에서 멋진 도약을 보여준 ${name} 학생을 칭찬하며, 다음 평가에서는 첫 시험부터 안정적인 ${retakeAnalysis.gradeInfo.nextTarget}에 도전할 수 있도록 세심하게 지도하겠습니다.`;
-  const planBody = [basePlanBody, commonClosing].filter(Boolean).join(' ');
-
-  const cheerComment = (retakeRec.teacherMemo || origRec.teacherMemo || '').trim();
-
-  return {
-    nextDirection,
-    diffInsight,
-    strongUnitText,
-    weakUnitText,
-    overallComment,
-    unitComment,
-    planBody,
-    cheerComment
-  };
-};
-
 const escapeHtml = (s) =>
   String(s ?? '')
     .replace(/&/g, '&amp;')
@@ -536,6 +386,11 @@ export default function ExamManagementPage({
   });
   const [savingCommonComments, setSavingCommonComments] = useState(false);
 
+  const [siblingGroups, setSiblingGroups] = useState(DEFAULT_SIBLING_GROUPS);
+  const [showSiblingModal, setShowSiblingModal] = useState(false);
+  const [newSiblingInput, setNewSiblingInput] = useState('');
+  const [savingSiblings, setSavingSiblings] = useState(false);
+
   const [editingRecord, setEditingRecord] = useState(null);
   const [wrongInputText, setWrongInputText] = useState('');
 
@@ -552,7 +407,23 @@ export default function ExamManagementPage({
   useEffect(() => {
     const unsubExams = onSnapshot(collection(db, EXAMS_COLLECTION), (snap) => {
       const list = [];
-      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      let loadedSiblings = null;
+      snap.forEach(d => {
+        if (d.id === SIBLING_SETTINGS_DOC_ID) {
+          const data = d.data();
+          if (data?.groupsJson) {
+            try {
+              const parsed = JSON.parse(data.groupsJson);
+              if (Array.isArray(parsed)) loadedSiblings = parsed;
+            } catch (_) {}
+          }
+          return;
+        }
+        list.push({ id: d.id, ...d.data() });
+      });
+      if (loadedSiblings !== null) {
+        setSiblingGroups(loadedSiblings);
+      }
       if (!list.some(e => e.id === DEFAULT_EXAM_ID)) {
         list.unshift(DEFAULT_EXAM_META);
       }
@@ -977,7 +848,8 @@ export default function ExamManagementPage({
 
   const openReportStudio = (rec) => {
     const analysis = rec.analysis || analyzeStudentExam(rec, currentExam.blueprints, courseAvgMap);
-    const autoComments = generateDefaultComments(rec, analysis, currentExam);
+    const sibInfo = getSiblingAssignment(rec.studentName, siblingGroups);
+    const autoComments = generateStyledSingleComments(rec, analysis, currentExam, sibInfo.styleIdx);
     const mergedComments = rec.savedComments ? { ...autoComments, ...rec.savedComments } : autoComments;
     const matchedPair = rec.isSamplePreview
       ? {
@@ -985,7 +857,7 @@ export default function ExamManagementPage({
           retakeRec: { ...SAMPLE_HONG_DOOJUN_RETAKE, analysis: analyzeStudentExam(SAMPLE_HONG_DOOJUN_RETAKE, currentExam.blueprints, courseAvgMap) }
         }
       : (retakePairing.pairById.get(rec.id) || null);
-    setReportTarget({ mode: 'single', ...rec, analysis, matchedPair });
+    setReportTarget({ mode: 'single', ...rec, analysis, matchedPair, sibInfo });
     setReportComments(mergedComments);
   };
 
@@ -995,7 +867,8 @@ export default function ExamManagementPage({
     const origRec = { ...origRecInput, analysis: origAnalysis };
     const retakeRec = { ...retakeRecInput, analysis: retakeAnalysis };
     const cmp = analyzeRetakeComparison(origRec, origAnalysis, retakeRec, retakeAnalysis);
-    const autoComments = generateDefaultCompareComments(origRec, origAnalysis, retakeRec, retakeAnalysis, cmp, currentExam);
+    const sibInfo = getSiblingAssignment(origRec.studentName || retakeRec.studentName, siblingGroups);
+    const autoComments = generateStyledCompareComments(origRec, origAnalysis, retakeRec, retakeAnalysis, cmp, currentExam, sibInfo.styleIdx);
     const mergedComments = retakeRec.savedCompareComments ? { ...autoComments, ...retakeRec.savedCompareComments } : autoComments;
     setReportTarget({
       mode: 'compare',
@@ -1003,9 +876,68 @@ export default function ExamManagementPage({
       origRec,
       retakeRec,
       cmp,
+      sibInfo,
       matchedPair: { origRec, retakeRec, cmp }
     });
     setReportComments(mergedComments);
+  };
+
+  const persistSiblingGroups = async (nextGroups, toastText) => {
+    setSavingSiblings(true);
+    try {
+      await setDoc(doc(db, EXAMS_COLLECTION, SIBLING_SETTINGS_DOC_ID), {
+        groupsJson: JSON.stringify(nextGroups),
+        updatedAt: Date.now()
+      }, { merge: true });
+      setSiblingGroups(nextGroups);
+      if (toastText) showToast(toastText);
+    } catch (err) {
+      alert('형제자매 설정 저장 중 오류가 발생했습니다.\n' + err.message);
+    } finally {
+      setSavingSiblings(false);
+    }
+  };
+
+  const handleAddSiblingGroup = async (e) => {
+    e.preventDefault();
+    if (!isDirector) return;
+    const raw = newSiblingInput.trim();
+    if (!raw) return;
+    const parsedGroups = raw
+      .split('/')
+      .map(chunk => chunk.split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean))
+      .filter(arr => arr.length >= 2);
+    if (parsedGroups.length === 0) {
+      alert('형제자매 이름을 쉼표(,)로 2명 이상 입력해 주세요.\n예: 권주하, 권주호');
+      return;
+    }
+    const next = [...siblingGroups, ...parsedGroups];
+    setNewSiblingInput('');
+    await persistSiblingGroups(next, `형제자매 ${parsedGroups.length}쌍이 추가되었습니다. 보고서 문체가 자동으로 다르게 적용됩니다!`);
+  };
+
+  const handleDeleteSiblingGroup = async (idx) => {
+    if (!isDirector) return;
+    const next = siblingGroups.filter((_, i) => i !== idx);
+    await persistSiblingGroups(next, '형제자매 묶음이 삭제되었습니다.');
+  };
+
+  const handleCycleReportStyle = () => {
+    if (!reportTarget || !reportComments) return;
+    const nextStyleIdx = ((Number(reportComments.styleIdx) || 0) + 1) % STYLE_LABELS.length;
+    const keepCheer = reportComments.cheerComment || '';
+    if (reportTarget.mode === 'compare') {
+      const nextC = generateStyledCompareComments(
+        reportTarget.origRec, reportTarget.origRec.analysis,
+        reportTarget.retakeRec, reportTarget.retakeRec.analysis,
+        reportTarget.cmp, currentExam, nextStyleIdx
+      );
+      setReportComments({ ...nextC, cheerComment: keepCheer });
+    } else {
+      const nextC = generateStyledSingleComments(reportTarget, reportTarget.analysis, currentExam, nextStyleIdx);
+      setReportComments({ ...nextC, cheerComment: keepCheer });
+    }
+    showToast(`${STYLE_LABELS[nextStyleIdx]} (${STYLE_DESCRIPTIONS[nextStyleIdx]}) 문구로 변경되었습니다.`);
   };
 
   const handleSaveReportComments = async () => {
@@ -1184,7 +1116,8 @@ export default function ExamManagementPage({
         return;
       }
       items = retakePairing.pairs.map(({ origRec, retakeRec, cmp }) => {
-        const autoC = generateDefaultCompareComments(origRec, origRec.analysis, retakeRec, retakeRec.analysis, cmp, currentExam);
+        const sibInfo = getSiblingAssignment(origRec.studentName || retakeRec.studentName, siblingGroups);
+        const autoC = generateStyledCompareComments(origRec, origRec.analysis, retakeRec, retakeRec.analysis, cmp, currentExam, sibInfo.styleIdx);
         const mergedC = retakeRec.savedCompareComments ? { ...autoC, ...retakeRec.savedCompareComments } : autoC;
         const baseName = parseRetakeName(origRec.studentName).baseName;
         const crs = retakeRec.course || origRec.course || '';
@@ -1201,7 +1134,8 @@ export default function ExamManagementPage({
         return;
       }
       items = filteredScores.map(rec => {
-        const autoC = generateDefaultComments(rec, rec.analysis, currentExam);
+        const sibInfo = getSiblingAssignment(rec.studentName, siblingGroups);
+        const autoC = generateStyledSingleComments(rec, rec.analysis, currentExam, sibInfo.styleIdx);
         const mergedC = rec.savedComments ? { ...autoC, ...rec.savedComments } : autoC;
         return {
           label: `${rec.studentName} (${rec.course})`,
@@ -1246,7 +1180,8 @@ export default function ExamManagementPage({
       return;
     }
     const pagesHtml = retakePairing.pairs.map(({ origRec, retakeRec, cmp }) => {
-      const autoC = generateDefaultCompareComments(origRec, origRec.analysis, retakeRec, retakeRec.analysis, cmp, currentExam);
+      const sibInfo = getSiblingAssignment(origRec.studentName || retakeRec.studentName, siblingGroups);
+      const autoC = generateStyledCompareComments(origRec, origRec.analysis, retakeRec, retakeRec.analysis, cmp, currentExam, sibInfo.styleIdx);
       const mergedC = retakeRec.savedCompareComments ? { ...autoC, ...retakeRec.savedCompareComments } : autoC;
       return buildCompareReportPageHtml(origRec, origRec.analysis, retakeRec, retakeRec.analysis, cmp, mergedC, currentExam);
     }).join('\n');
@@ -1318,7 +1253,8 @@ export default function ExamManagementPage({
       return;
     }
     const payload = filteredScores.map(rec => {
-      const autoC = generateDefaultComments(rec, rec.analysis, currentExam);
+      const sibInfo = getSiblingAssignment(rec.studentName, siblingGroups);
+      const autoC = generateStyledSingleComments(rec, rec.analysis, currentExam, sibInfo.styleIdx);
       const mergedC = rec.savedComments ? { ...autoC, ...rec.savedComments } : autoC;
       return { rec, analysis: rec.analysis, comments: mergedC };
     });
@@ -1382,6 +1318,14 @@ export default function ExamManagementPage({
                   title="모든 학생 보고서에 들어가는 공통 문구를 한 번에 수정"
                 >
                   <Edit3 className="w-3.5 h-3.5" />공통 코멘트 설정
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSiblingModal(true)}
+                  className="px-3 py-1.5 rounded-xl bg-pink-400 hover:bg-pink-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
+                  title="형제자매끼리 보고서 문구가 겹치지 않게 자동 분산 설정"
+                >
+                  <Users className="w-3.5 h-3.5" />형제자매 관리 ({siblingGroups.length})
                 </button>
               </>
             )}
@@ -1699,6 +1643,7 @@ export default function ExamManagementPage({
                 {filteredScores.map((rec, idx) => {
                   const a = rec.analysis;
                   const pair = retakePairing.pairById.get(rec.id) || null;
+                  const sibInfo = getSiblingAssignment(rec.studentName, siblingGroups);
                   const gBadge = a.gradeInfo.code === 'S등급'
                     ? 'bg-blue-100 text-blue-800 border-blue-300'
                     : a.gradeInfo.code === 'A등급'
@@ -1723,6 +1668,14 @@ export default function ExamManagementPage({
                                 : 'bg-rose-50 text-rose-700 border-rose-200'
                             }`}>
                               🔄 {pair.cmp.scoreDelta > 0 ? `+${pair.cmp.scoreDelta.toFixed(1)}` : pair.cmp.scoreDelta.toFixed(1)}점
+                            </span>
+                          )}
+                          {sibInfo.isSibling && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.5 rounded-full bg-pink-50 text-pink-700 border border-pink-200 font-extrabold"
+                              title={`형제자매 묶음 (${sibInfo.group.join(' · ')}) — ${STYLE_LABELS[sibInfo.styleIdx]} (${STYLE_DESCRIPTIONS[sibInfo.styleIdx]}) 자동 적용`}
+                            >
+                              형제·{STYLE_LABELS[sibInfo.styleIdx]}
                             </span>
                           )}
                           {(rec.savedComments || rec.savedCompareComments) && (
@@ -1801,6 +1754,105 @@ export default function ExamManagementPage({
           </div>
         )}
       </div>
+
+      {/* ================= 형제자매 관리 모달 ================= */}
+      {showSiblingModal && isDirector && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" onClick={() => setShowSiblingModal(false)}>
+          <div className="bg-white rounded-2xl max-w-xl w-full p-5 shadow-2xl space-y-4 max-h-[88vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2 shrink-0">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-pink-600" />
+                  형제자매 관리 · 코멘트 문체 자동 분산 ({siblingGroups.length}쌍)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  같은 묶음에 등록된 형제자매는 보고서 작성 및 일괄 PDF/JPG 다운로드 시 <strong>자동으로 서로 다른 문체(문체 A · B · C · D)</strong>가 배정되어 부모님이 받으시는 문구가 겹치지 않습니다.
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowSiblingModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddSiblingGroup} className="flex items-center gap-2 shrink-0">
+              <input
+                type="text"
+                value={newSiblingInput}
+                onChange={e => setNewSiblingInput(e.target.value)}
+                placeholder="형제자매 이름 입력 (쉼표 구분, 예: 홍길동, 홍길순 / 여러 쌍은 / 로 구분)"
+                className="flex-1 px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:border-pink-500"
+              />
+              <button
+                type="submit"
+                disabled={savingSiblings}
+                className="px-3.5 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 disabled:opacity-50 text-white text-xs font-extrabold shrink-0"
+              >
+                + 추가
+              </button>
+            </form>
+
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {siblingGroups.length === 0 ? (
+                <div className="text-center py-8 text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                  등록된 형제자매가 없습니다. 위 입력창에 이름을 쉼표로 구분해 추가해 주세요.
+                </div>
+              ) : (
+                siblingGroups.map((grp, idx) => (
+                  <div key={`sib_${idx}_${grp.join('_')}`} className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-pink-50/50 border border-pink-200/80">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-extrabold text-slate-400 w-5">{idx + 1}.</span>
+                      {grp.map((memberName, mIdx) => (
+                        <span key={`${idx}_${mIdx}`} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-pink-200 text-xs font-extrabold text-slate-800">
+                          {memberName}
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                            mIdx % 4 === 0 ? 'bg-blue-100 text-blue-800'
+                              : mIdx % 4 === 1 ? 'bg-emerald-100 text-emerald-800'
+                              : mIdx % 4 === 2 ? 'bg-amber-100 text-amber-800'
+                              : 'bg-violet-100 text-violet-800'
+                          }`}>
+                            {STYLE_LABELS[mIdx % 4]}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingSiblings}
+                      onClick={() => handleDeleteSiblingGroup(idx)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0"
+                      title="묶음 삭제"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 shrink-0">
+              <button
+                type="button"
+                disabled={savingSiblings}
+                onClick={() => {
+                  if (window.confirm('기본 등록된 형제자매 12쌍 목록으로 복원하시겠습니까?')) {
+                    persistSiblingGroups(DEFAULT_SIBLING_GROUPS, '기본 형제자매 목록(12쌍)이 복원되었습니다.');
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold"
+              >
+                기본 12쌍 복원
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSiblingModal(false)}
+                className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ================= 공통 코멘트 일괄 설정 모달 ================= */}
       {showCommonCommentModal && (() => {
@@ -2165,6 +2217,11 @@ export default function ExamManagementPage({
                   )}
                 </h3>
                 <span className="text-xs text-slate-300">{headerMeta}</span>
+                {reportTarget.sibInfo?.isSibling && (
+                  <span className="px-2 py-0.5 rounded-full bg-pink-500/25 border border-pink-300/40 text-pink-200 text-[11px] font-bold">
+                    형제자매 ({reportTarget.sibInfo.group.join('·')}) · {STYLE_LABELS[Number(reportComments.styleIdx) || 0]}
+                  </span>
+                )}
                 {pairRef && (
                   <div className="inline-flex items-center bg-white/10 rounded-lg p-0.5 border border-white/15 ml-1">
                     <button
@@ -2193,24 +2250,42 @@ export default function ExamManagementPage({
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 {isDirector && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isCompare) {
-                        setReportComments(generateDefaultCompareComments(
-                          reportTarget.origRec, reportTarget.origRec.analysis,
-                          reportTarget.retakeRec, reportTarget.retakeRec.analysis,
-                          reportTarget.cmp, currentExam
-                        ));
-                      } else {
-                        setReportComments(generateDefaultComments(reportTarget, reportTarget.analysis, currentExam));
-                      }
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1"
-                    title="점수 기반으로 코멘트 초안 다시 생성"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />자동 초안 재생성
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleCycleReportStyle}
+                      className="px-3 py-1.5 rounded-xl bg-pink-500 hover:bg-pink-400 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
+                      title="클릭할 때마다 다른 말투(문체 A · B · C · D)로 문구를 자연스럽게 바꿉니다"
+                    >
+                      <Shuffle className="w-3.5 h-3.5" />문체 바꾸기 ({STYLE_LABELS[Number(reportComments.styleIdx) || 0]})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const curStyle = Number(reportComments.styleIdx) || 0;
+                        const keepCheer = reportComments.cheerComment || '';
+                        if (isCompare) {
+                          setReportComments({
+                            ...generateStyledCompareComments(
+                              reportTarget.origRec, reportTarget.origRec.analysis,
+                              reportTarget.retakeRec, reportTarget.retakeRec.analysis,
+                              reportTarget.cmp, currentExam, curStyle
+                            ),
+                            cheerComment: keepCheer
+                          });
+                        } else {
+                          setReportComments({
+                            ...generateStyledSingleComments(reportTarget, reportTarget.analysis, currentExam, curStyle),
+                            cheerComment: keepCheer
+                          });
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1"
+                      title="점수 기반으로 현재 문체 초안 다시 생성"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />초안 재생성
+                    </button>
+                  </>
                 )}
                 {!reportTarget.isSamplePreview && (
                   <button
