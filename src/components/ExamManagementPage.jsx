@@ -550,7 +550,6 @@ export default function ExamManagementPage({
   const exportCancelRef = useRef(false);
 
   useEffect(() => {
-    if (!isDirector) return;
     const unsubExams = onSnapshot(collection(db, EXAMS_COLLECTION), (snap) => {
       const list = [];
       snap.forEach(d => list.push({ id: d.id, ...d.data() }));
@@ -570,7 +569,7 @@ export default function ExamManagementPage({
       unsubExams();
       unsubScores();
     };
-  }, [db, isDirector]);
+  }, [db]);
 
   const currentExam = useMemo(() => {
     const found = exams.find(e => e.id === selectedExamId) || DEFAULT_EXAM_META;
@@ -926,6 +925,7 @@ export default function ExamManagementPage({
   };
 
   const openScoreEditor = (rec = null) => {
+    if (!isDirector) return;
     if (rec) {
       setEditingRecord({ ...rec });
       setWrongInputText((rec.wrongNumbers || []).join(', '));
@@ -948,6 +948,7 @@ export default function ExamManagementPage({
 
   const handleSaveScoreRecord = async (e) => {
     e.preventDefault();
+    if (!isDirector) return;
     if (!editingRecord?.studentName?.trim()) {
       alert('학생 이름을 입력해 주세요.');
       return;
@@ -968,6 +969,7 @@ export default function ExamManagementPage({
   };
 
   const handleDeleteScoreRecord = async (rec) => {
+    if (!isDirector) return;
     if (!window.confirm(`[${rec.studentName} (${rec.course})] 성적 기록을 삭제하시겠습니까?`)) return;
     await deleteDoc(doc(db, EXAM_SCORES_COLLECTION, rec.id));
     showToast('성적 기록이 삭제되었습니다.');
@@ -1014,9 +1016,37 @@ export default function ExamManagementPage({
     }
     setSavingReport(true);
     try {
+      const trimmedCheer = (reportComments.cheerComment || '').trim();
+      if (!isDirector) {
+        if (reportTarget.mode === 'compare') {
+          const existingSaved = reportTarget.retakeRec.savedCompareComments && typeof reportTarget.retakeRec.savedCompareComments === 'object'
+            ? reportTarget.retakeRec.savedCompareComments
+            : {};
+          await setDoc(doc(db, EXAM_SCORES_COLLECTION, reportTarget.retakeRec.id), {
+            savedCompareComments: { ...existingSaved, cheerComment: trimmedCheer },
+            teacherMemo: trimmedCheer,
+            compareReportUpdatedAt: Date.now()
+          }, { merge: true });
+          const { baseName } = parseRetakeName(reportTarget.origRec.studentName);
+          showToast(`${baseName} 학생 담임 코멘트가 저장되었습니다.`);
+        } else {
+          const existingSaved = reportTarget.savedComments && typeof reportTarget.savedComments === 'object'
+            ? reportTarget.savedComments
+            : {};
+          await setDoc(doc(db, EXAM_SCORES_COLLECTION, reportTarget.id), {
+            savedComments: { ...existingSaved, cheerComment: trimmedCheer },
+            teacherMemo: trimmedCheer,
+            reportUpdatedAt: Date.now()
+          }, { merge: true });
+          showToast(`${reportTarget.studentName} 학생 담임 코멘트가 저장되었습니다.`);
+        }
+        return;
+      }
+
       if (reportTarget.mode === 'compare') {
         await setDoc(doc(db, EXAM_SCORES_COLLECTION, reportTarget.retakeRec.id), {
           savedCompareComments: reportComments,
+          teacherMemo: trimmedCheer,
           compareReportUpdatedAt: Date.now()
         }, { merge: true });
         const { baseName } = parseRetakeName(reportTarget.origRec.studentName);
@@ -1024,6 +1054,7 @@ export default function ExamManagementPage({
       } else {
         await setDoc(doc(db, EXAM_SCORES_COLLECTION, reportTarget.id), {
           savedComments: reportComments,
+          teacherMemo: trimmedCheer,
           reportUpdatedAt: Date.now()
         }, { merge: true });
         showToast(`${reportTarget.studentName} 학생 보고서 코멘트가 저장되었습니다.`);
@@ -1223,6 +1254,7 @@ export default function ExamManagementPage({
   };
 
   const openCommonCommentModal = () => {
+    if (!isDirector) return;
     setCommonCommentForm({
       commonIntro: currentExam.commonIntro !== undefined ? currentExam.commonIntro : getDefaultCommonIntro(currentExam),
       commonRetakeIntro: currentExam.commonRetakeIntro !== undefined ? currentExam.commonRetakeIntro : DEFAULT_COMMON_RETAKE_INTRO,
@@ -1234,6 +1266,7 @@ export default function ExamManagementPage({
 
   const handleSaveCommonComments = async (e) => {
     e.preventDefault();
+    if (!isDirector) return;
     setSavingCommonComments(true);
     try {
       const payload = {
@@ -1292,8 +1325,6 @@ export default function ExamManagementPage({
     openPrintWindowForReports(payload, `${currentExam.shortTitle}_일괄보고서_${filteredScores.length}명`);
   };
 
-  if (!isDirector) return null;
-
   return (
     <div className="space-y-4">
       {/* Top Banner */}
@@ -1301,8 +1332,12 @@ export default function ExamManagementPage({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2 py-0.5 rounded-full bg-blue-500/30 border border-blue-400/40 text-blue-200 text-[11px] font-bold inline-flex items-center gap-1">
-                <Lock className="w-3 h-3" />원장 전용
+              <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 border ${
+                isDirector
+                  ? 'bg-blue-500/30 border-blue-400/40 text-blue-200'
+                  : 'bg-emerald-500/25 border-emerald-400/40 text-emerald-200'
+              }`}>
+                {isDirector ? <><Lock className="w-3 h-3" />원장 권한 · 전체 관리</> : <>👀 선생님 열람 · 담임 코멘트 작성</>}
               </span>
               <span className="text-[11px] text-slate-300">
                 {currentExam.durationMin}분 · {currentExam.totalQuestions}문항 · 난이도 {currentExam.diffRatioLabel}
@@ -1310,10 +1345,14 @@ export default function ExamManagementPage({
             </div>
             <h2 className="text-lg sm:text-xl font-extrabold flex items-center gap-2">
               <Award className="w-5 h-5 text-blue-300" />
-              시험 성적 관리 · 성취도 평가 보고서 생성기
+              시험 성적 관리 · 성취도 평가 보고서
             </h2>
             <p className="text-xs text-slate-300">
-              60문항 통합양식 엑셀(.xlsx)을 업로드하거나 직접 오답을 입력한 뒤 <strong>[보고서]</strong> 버튼을 누르면 공식 <strong>A4 1장 카드형 보고서(PDF/JPG)</strong>가 즉시 생성됩니다.
+              {isDirector ? (
+                <>60문항 통합양식 엑셀(.xlsx)을 업로드하거나 직접 오답을 입력한 뒤 <strong>[보고서]</strong> 버튼을 누르면 공식 <strong>A4 1장 카드형 보고서(PDF/JPG)</strong>가 즉시 생성됩니다.</>
+              ) : (
+                <>학생별 성적과 보고서를 열람하고, 각 학생의 <strong>[단독 보고서]</strong> 또는 <strong>[비교 보고서]</strong>에서 <strong>담임 코멘트</strong>를 작성·저장할 수 있습니다. (성적 입력·수정은 원장 권한)</>
+              )}
             </p>
           </div>
 
@@ -1327,21 +1366,25 @@ export default function ExamManagementPage({
                 <option key={ex.id} value={ex.id}>{ex.title}</option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={() => setShowNewExamModal(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold border border-white/20"
-            >
-              + 새 시험회차
-            </button>
-            <button
-              type="button"
-              onClick={openCommonCommentModal}
-              className="px-3 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
-              title="모든 학생 보고서에 들어가는 공통 문구를 한 번에 수정"
-            >
-              <Edit3 className="w-3.5 h-3.5" />공통 코멘트 설정
-            </button>
+            {isDirector && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowNewExamModal(true)}
+                  className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold border border-white/20"
+                >
+                  + 새 시험회차
+                </button>
+                <button
+                  type="button"
+                  onClick={openCommonCommentModal}
+                  className="px-3 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
+                  title="모든 학생 보고서에 들어가는 공통 문구를 한 번에 수정"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />공통 코멘트 설정
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => openReportStudio(SAMPLE_HONG_DOOJUN)}
@@ -1359,7 +1402,9 @@ export default function ExamManagementPage({
           </div>
         </div>
 
-        {/* Action Bar */}
+        {/* Action Bar (Director only) */}
+        {isDirector && (
+          <>
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/15">
           <div className="flex flex-wrap items-center gap-2">
             <a
@@ -1473,6 +1518,8 @@ export default function ExamManagementPage({
             원본 양식 보기
           </a>
         </form>
+          </>
+        )}
       </div>
 
       {/* KPI Cards */}
@@ -1593,9 +1640,16 @@ export default function ExamManagementPage({
                 : '필터 조건에 맞는 학생이 없습니다.'}
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              1단계: <strong>[구글 드라이브에 양식 저장]</strong> 또는 <strong>[PC 엑셀 양식 받기]</strong>로 60문항 통합 양식에 학생 점수를 입력한 뒤,<br/>
-              2단계: 상단 <strong>[구글 드라이브 URL 불러오기]</strong> 또는 <strong>[PC 엑셀 불러오기]</strong>로 올리시면 모든 학생의 보고서가 자동 생성됩니다.
+              {isDirector ? (
+                <>
+                  1단계: <strong>[구글 드라이브에 양식 저장]</strong> 또는 <strong>[PC 엑셀 양식 받기]</strong>로 60문항 통합 양식에 학생 점수를 입력한 뒤,<br/>
+                  2단계: 상단 <strong>[구글 드라이브 URL 불러오기]</strong> 또는 <strong>[PC 엑셀 불러오기]</strong>로 올리시면 모든 학생의 보고서가 자동 생성됩니다.
+                </>
+              ) : (
+                <>원장님이 시험 성적을 업로드하면 이곳에서 학생별 성적과 보고서를 확인하고 담임 코멘트를 작성할 수 있습니다.</>
+              )}
             </p>
+            {isDirector && (
             <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
               <a
                 href={GDRIVE_TEMPLATE_COPY_URL}
@@ -1621,6 +1675,7 @@ export default function ExamManagementPage({
                 <Eye className="w-4 h-4" />단독 보고서 샘플
               </button>
             </div>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -1673,6 +1728,9 @@ export default function ExamManagementPage({
                           {(rec.savedComments || rec.savedCompareComments) && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold">편집됨</span>
                           )}
+                          {((rec.teacherMemo || '').trim() || (rec.savedComments?.cheerComment || '').trim() || (rec.savedCompareComments?.cheerComment || '').trim()) && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">담임코멘트</span>
+                          )}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
@@ -1713,22 +1771,26 @@ export default function ExamManagementPage({
                               <RefreshCw className="w-3.5 h-3.5" />비교 보고서
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => openScoreEditor(rec)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
-                            title="성적·오답 수정"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteScoreRecord(rec)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                            title="삭제"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {isDirector && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openScoreEditor(rec)}
+                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                                title="성적·오답 수정"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteScoreRecord(rec)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                title="삭제"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -2130,24 +2192,26 @@ export default function ExamManagementPage({
                 )}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isCompare) {
-                      setReportComments(generateDefaultCompareComments(
-                        reportTarget.origRec, reportTarget.origRec.analysis,
-                        reportTarget.retakeRec, reportTarget.retakeRec.analysis,
-                        reportTarget.cmp, currentExam
-                      ));
-                    } else {
-                      setReportComments(generateDefaultComments(reportTarget, reportTarget.analysis, currentExam));
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1"
-                  title="점수 기반으로 코멘트 초안 다시 생성"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />자동 초안 재생성
-                </button>
+                {isDirector && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isCompare) {
+                        setReportComments(generateDefaultCompareComments(
+                          reportTarget.origRec, reportTarget.origRec.analysis,
+                          reportTarget.retakeRec, reportTarget.retakeRec.analysis,
+                          reportTarget.cmp, currentExam
+                        ));
+                      } else {
+                        setReportComments(generateDefaultComments(reportTarget, reportTarget.analysis, currentExam));
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1"
+                    title="점수 기반으로 코멘트 초안 다시 생성"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />자동 초안 재생성
+                  </button>
+                )}
                 {!reportTarget.isSamplePreview && (
                   <button
                     type="button"
@@ -2155,7 +2219,7 @@ export default function ExamManagementPage({
                     onClick={handleSaveReportComments}
                     className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1"
                   >
-                    <Check className="w-3.5 h-3.5" />{savingReport ? '저장중...' : '코멘트 저장'}
+                    <Check className="w-3.5 h-3.5" />{savingReport ? '저장중...' : (isDirector ? '코멘트 저장' : '담임 코멘트 저장')}
                   </button>
                 )}
                 <button
@@ -2194,6 +2258,8 @@ export default function ExamManagementPage({
             <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
               {/* Left Editor */}
               <div className="lg:col-span-4 bg-white border-r border-slate-200 p-4 overflow-y-auto space-y-3.5">
+                {isDirector ? (
+                  <>
                 <div className="text-xs font-extrabold text-slate-800 bg-blue-50 border border-blue-200 rounded-xl p-2.5">
                   ✏️ 왼쪽에서 문구를 다듬으면 오른쪽 A4 보고서에 실시간 반영됩니다. 완료 후 상단 <strong>[PDF 저장]</strong> 또는 <strong>[JPG 저장]</strong>을 누르세요.
                 </div>
@@ -2269,10 +2335,19 @@ export default function ExamManagementPage({
                     />
                   </div>
                 </div>
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="text-xs font-extrabold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl p-3 leading-relaxed">
+                      👀 <strong>선생님 열람 모드</strong><br />
+                      기본 성적 입력 및 보고서 본문 수정은 원장 권한입니다. 선생님은 아래 <strong>[담당교사 추가 코멘트]</strong>를 작성·저장하실 수 있으며, 입력 시 오른쪽 A4 보고서에 실시간 반영됩니다.
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[11px] font-bold text-slate-600">담당교사 추가 코멘트 <span className="text-slate-400 font-normal">(비워두면 생략)</span></label>
+                    <label className="block text-[11px] font-bold text-slate-700">담당교사 추가 코멘트 <span className="text-slate-400 font-normal">(비워두면 보고서에서 생략)</span></label>
                     {(reportComments.cheerComment || '').trim() && (
                       <button
                         type="button"
@@ -2284,12 +2359,22 @@ export default function ExamManagementPage({
                     )}
                   </div>
                   <textarea
-                    rows={2}
-                    placeholder="입력하지 않으면 보고서에서 추가 코멘트 박스가 빠집니다."
+                    rows={isDirector ? 2 : 7}
+                    placeholder="학생의 평소 수업 태도, 강점, 응원 메시지 등 담임 코멘트를 적어 주세요. (입력하지 않으면 보고서에서 빠집니다.)"
                     value={reportComments.cheerComment || ''}
                     onChange={e => setReportComments({ ...reportComments, cheerComment: e.target.value })}
-                    className="w-full p-2.5 border border-slate-300 rounded-xl text-xs leading-relaxed"
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-xs leading-relaxed focus:outline-none focus:border-emerald-500"
                   />
+                  {!isDirector && !reportTarget.isSamplePreview && (
+                    <button
+                      type="button"
+                      disabled={savingReport}
+                      onClick={handleSaveReportComments}
+                      className="mt-2.5 w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                      <Check className="w-4 h-4" />{savingReport ? '저장 중...' : '담임 코멘트 저장하기'}
+                    </button>
+                  )}
                 </div>
               </div>
 

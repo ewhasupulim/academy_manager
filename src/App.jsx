@@ -11,7 +11,7 @@ import {
   KeyRound, Edit3, Calendar, UserCheck, UserPlus, UserMinus, Layers, Sparkles,
   Megaphone, Pin, Send, UserX, MessageSquare, CornerDownRight,
   CalendarDays, Printer, Wand2, Hourglass, Phone, School, ArrowRightCircle, Download,
-  PauseCircle, RotateCcw, Paperclip, Upload, ExternalLink, FolderOpen
+  PauseCircle, RotateCcw, Paperclip, Upload, ExternalLink, FolderOpen, Award
 } from 'lucide-react';
 import StaffHrPage from './components/StaffHrPage';
 import AcademyExpensePage from './components/AcademyExpensePage';
@@ -4854,11 +4854,9 @@ export default function App() {
           <button onClick={() => setActiveTab('report')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'report' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500'}`}>
             <FileText className="w-4 h-4" />월말 보고서
           </button>
-          {isDirector && (
-            <button onClick={() => setActiveTab('exam_scores')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'exam_scores' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500'}`}>
-              <Lock className="w-3.5 h-3.5" />시험성적관리
-            </button>
-          )}
+          <button onClick={() => setActiveTab('exam_scores')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'exam_scores' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500'}`}>
+            <Award className="w-4 h-4" />시험성적관리
+          </button>
           <button onClick={() => setActiveTab('assign')} className={`flex-1 py-3 px-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'assign' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'}`}>
             <UserCheck className="w-4 h-4" />학생 명단 ({allRosterStudents.length})
           </button>
@@ -9577,7 +9575,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'exam_scores' && isDirector && (
+        {activeTab === 'exam_scores' && (
           <ExamManagementPage
             db={db}
             isDirector={isDirector}
